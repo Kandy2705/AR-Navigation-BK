@@ -27,6 +27,11 @@ namespace ARNavB9V2.Outdoor
         [SerializeField] private B9OutdoorLocationProvider locationProvider;
         [SerializeField] private Transform b9EntranceAnchor;
         [SerializeField] private B9CampusDestinationCatalog campusDestinations;
+
+        /// <summary>Same search radius the editor builder uses to put authored anchors on the NavMesh.</summary>
+        private const float RuntimeAnchorSnapMeters = 18f;
+
+        private B9CampusDestinationCatalog authoredCampusDestinations;
         [SerializeField] private List<B9OutdoorDestinationAnchor> destinationAnchors =
             new List<B9OutdoorDestinationAnchor>();
         [SerializeField] private B10EntranceGroup b10Entrances;
@@ -114,6 +119,64 @@ namespace ARNavB9V2.Outdoor
                 ? new List<B9OutdoorDestinationAnchor>(anchors)
                 : new List<B9OutdoorDestinationAnchor>();
             ResolveActiveDestination();
+        }
+
+        public B9OutdoorMapDefinition OutdoorMap => outdoorMap;
+
+        /// <summary>The destinations authored in Unity, before any place from the campus management system was added.</summary>
+        public B9CampusDestinationCatalog AuthoredCampusDestinations =>
+            authoredCampusDestinations != null ? authoredCampusDestinations : campusDestinations;
+
+        /// <summary>
+        /// Switches to <paramref name="catalog"/> (authored destinations plus places managed on the admin page) and
+        /// gives each new place an anchor at its coordinates, snapped to the campus NavMesh like the authored ones.
+        /// </summary>
+        public void ApplyRuntimeDestinations(
+            B9CampusDestinationCatalog catalog,
+            IReadOnlyList<B9CampusDestinationCatalog.Destination> added)
+        {
+            if (catalog == null)
+                return;
+
+            if (authoredCampusDestinations == null)
+                authoredCampusDestinations = campusDestinations;
+            campusDestinations = catalog;
+            destinationAnchors ??= new List<B9OutdoorDestinationAnchor>();
+            if (added == null || outdoorMap == null)
+                return;
+
+            foreach (B9CampusDestinationCatalog.Destination destination in added)
+            {
+                if (destination == null || HasAnchor(destination.Id))
+                    continue;
+
+                var anchorObject = new GameObject(destination.Id + " Outdoor Destination (campus map)");
+                anchorObject.transform.SetParent(transform, false);
+                Vector3 campusPosition = outdoorMap.GpsToCampus(destination.Latitude, destination.Longitude);
+                if (NavMesh.SamplePosition(campusPosition, out NavMeshHit hit, RuntimeAnchorSnapMeters, NavMesh.AllAreas))
+                    campusPosition = hit.position;
+                anchorObject.transform.position = campusPosition;
+
+                B9OutdoorDestinationAnchor anchor = anchorObject.AddComponent<B9OutdoorDestinationAnchor>();
+                anchor.Configure(
+                    destination.Id,
+                    destination.DisplayName,
+                    destination.Latitude,
+                    destination.Longitude,
+                    destination.ArrivalRadiusMeters);
+                destinationAnchors.Add(anchor);
+            }
+        }
+
+        private bool HasAnchor(string destinationId)
+        {
+            foreach (B9OutdoorDestinationAnchor anchor in destinationAnchors)
+            {
+                if (anchor != null && string.Equals(anchor.DestinationId, destinationId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
         }
 
         public void ConfigureB10Entrances(B10EntranceGroup entrances)

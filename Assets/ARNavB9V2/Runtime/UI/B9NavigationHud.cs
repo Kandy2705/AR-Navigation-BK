@@ -140,6 +140,25 @@ namespace ARNavB9V2.UI
             campusDestinations = catalog;
         }
 
+        /// <summary>
+        /// Swaps in a destination list that changed while the app runs (places from the campus management system)
+        /// and rebuilds the picker, keeping the current choice when it is still listed.
+        /// </summary>
+        public void ReplaceCampusDestinations(B9CampusDestinationCatalog catalog)
+        {
+            campusDestinations = catalog;
+            if (!built)
+                return;
+
+            string previous = selectedChoice;
+            string fallback = BuildDestinationChoices();
+            selectedChoice = !string.IsNullOrEmpty(previous) && destinationChoiceValues.ContainsKey(previous)
+                ? previous
+                : fallback;
+            RefreshStatus();
+            NotifyChanged();
+        }
+
         public void AttachHarmonyExperiment(B9HarmonyExperimentController controller)
         {
             harmonyExperiment = controller;

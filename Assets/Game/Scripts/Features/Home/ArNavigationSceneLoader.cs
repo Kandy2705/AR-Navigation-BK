@@ -70,6 +70,8 @@ namespace Game.Features.Home
             {
                 // Objects the navigation scripts create at runtime belong with them, and its lighting applies.
                 SceneManager.SetActiveScene(navigationScene);
+                // Places added on the admin page become outdoor destinations next to the built-in ones.
+                CampusMapSync.Run();
             }
         }
 
