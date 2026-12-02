@@ -41,6 +41,8 @@ namespace Game.Features.Home
         [SerializeField] private RectTransform destinationPanel;
         [SerializeField] private Button destinationField;
         [SerializeField] private TMP_Text destinationLabel;
+        [Tooltip("Introduction and history of the selected place, from the admin page (campus map).")]
+        [SerializeField] private TMP_Text placeInfoLabel;
         [SerializeField] private Button startButton;
         [SerializeField] private GameObject actionsRow;
         [SerializeField] private Button cancelButton;
@@ -119,6 +121,7 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged += OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested += OnClearRouteRequested;
+            CampusPlaceInfo.Changed += Render;
             OnBridgeChanged();
         }
 
@@ -126,6 +129,7 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged -= OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested -= OnClearRouteRequested;
+            CampusPlaceInfo.Changed -= Render;
         }
 
         private void Start()
@@ -225,6 +229,7 @@ namespace Game.Features.Home
             retryButton.gameObject.SetActive(state.RetryVisible);
 
             destinationLabel.text = string.IsNullOrEmpty(model.SelectedDestination) ? NoDestinationLabel : model.SelectedDestination;
+            RenderPlaceInfo();
             startButton.gameObject.SetActive(state.StartVisible);
             // The AR page has its own "Xóa chỉ đường"; a second cancel button would only confuse.
             cancelButton.gameObject.SetActive(state.CancelVisible && !ArNavigationBridge.ShellAttached);
@@ -234,6 +239,18 @@ namespace Game.Features.Home
             RenderMinimap(state);
             RenderResearch(state);
             ArNavigationBridge.PublishDestination(state.CancelVisible ? state.ActiveDestination : string.Empty);
+        }
+
+        private void RenderPlaceInfo()
+        {
+            if (placeInfoLabel == null)
+            {
+                return;
+            }
+
+            string info = CampusPlaceInfo.ForDestination(model.SelectedDestination);
+            placeInfoLabel.text = info;
+            placeInfoLabel.gameObject.SetActive(!string.IsNullOrEmpty(info));
         }
 
         private void RenderMinimap(B9NavigationHudState state)

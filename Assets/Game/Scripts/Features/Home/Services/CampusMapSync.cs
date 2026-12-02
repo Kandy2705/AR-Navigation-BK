@@ -22,6 +22,7 @@ namespace Game.Features.Home
         /// <summary>Applies <paramref name="places"/> to the loaded navigation scene; null when it is not loaded.</summary>
         public static B9CampusDestinationMerger.Result Apply(IReadOnlyList<B9RemoteCampusPlace> places)
         {
+            CampusPlaceInfo.Update(places);
             var route = Object.FindFirstObjectByType<B9OutdoorRouteController>(FindObjectsInactive.Include);
             var hud = Object.FindFirstObjectByType<B9NavigationHud>(FindObjectsInactive.Include);
             B9CampusDestinationMerger.Result result = B9CampusDestinationSync.Apply(route, hud, places);

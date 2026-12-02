@@ -72,6 +72,7 @@ namespace Game.Features.Home
         {
             public string id;
             public string name;
+            public string content;
             public double latitude;
             public double longitude;
         }
@@ -118,7 +119,8 @@ namespace Game.Features.Home
                     building.id,
                     building.name,
                     located ? building.latitude : (double?)null,
-                    located ? building.longitude : (double?)null));
+                    located ? building.longitude : (double?)null,
+                    building.content));
             }
 
             return places;

@@ -189,6 +189,11 @@ namespace Game.Foundation.UI.EditorTools
             RectTransform chevron = NewRect(field, "Chevron", MiddleRight, new Vector2(-12f, 0f), new Vector2(18f, 18f));
             AddImage(chevron, Icon(UiCanvasPaths.ChevronDownFile), UiTheme.TextSecondary);
 
+            // Introduction and history of the chosen place, as entered on the admin page; hidden when there is none.
+            TextMeshProUGUI info = AddText(panel, "PlaceInfo", string.Empty, "Regular", 12f, UiTheme.TextSecondary,
+                TextAlignmentOptions.TopLeft, TopLeft, Vector2.zero, new Vector2(300f, 16f));
+            info.gameObject.SetActive(false);
+
             Button start = AddIconPill(panel, "StartButton", Icon(UiCanvasIconGenerator.Navigate), "Bắt đầu / đổi điểm đến", UiTheme.Accent,
                 TopLeft, Vector2.zero, new Vector2(300f, ButtonHeight), 14f);
             Height(start.gameObject, ButtonHeight);
@@ -211,6 +216,7 @@ namespace Game.Foundation.UI.EditorTools
             SetReference(hud, "destinationPanel", panel);
             SetReference(hud, "destinationField", fieldButton);
             SetReference(hud, "destinationLabel", label);
+            SetReference(hud, "placeInfoLabel", info);
             SetReference(hud, "startButton", start);
             SetReference(hud, "actionsRow", row.gameObject);
             SetReference(hud, "cancelButton", cancel);

@@ -27,12 +27,14 @@ namespace TestAR.Tests.Editor.EditMode
         public void SetUp()
         {
             ArNavigationBridge.Reset();
+            CampusPlaceInfo.Reset();
         }
 
         [TearDown]
         public void TearDown()
         {
             ArNavigationBridge.Reset();
+            CampusPlaceInfo.Reset();
         }
 
         // ------------------------------------------------------------------ prefab
@@ -84,6 +86,28 @@ namespace TestAR.Tests.Editor.EditMode
                 Assert.AreEqual("GPS ±4 m · còn 126 m", harness.Find<TMP_Text>("Content/StatusCard/Detail").text);
                 Assert.AreEqual("Đang đi tới cửa B9 trước · đích cuối: B9-104", harness.Find<TMP_Text>("Content/StatusCard/Summary").text);
                 Assert.AreEqual("[Trong] B9 · B9-104", harness.Find<TMP_Text>(Panel + "DestinationField/Label").text);
+            }
+        }
+
+        [Test]
+        public void Render_WhenTheCampusMapDescribesThePlace_ShowsItsHistoryUnderTheDestination()
+        {
+            using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))
+            {
+                Assert.IsFalse(Active(harness, Panel + "PlaceInfo"), "nothing to show before the campus map loads");
+
+                CampusPlaceInfo.Update(new[]
+                {
+                    new ARNavB9V2.Data.B9RemoteCampusPlace("1", "Tòa B9", 10.77, 106.66, "Xây năm 1974, nay là nhà học của khoa."),
+                });
+                hud.Render();
+
+                Assert.IsTrue(Active(harness, Panel + "PlaceInfo"));
+                Assert.AreEqual("Xây năm 1974, nay là nhà học của khoa.", harness.Find<TMP_Text>(Panel + "PlaceInfo").text);
+
+                model.SelectedDestination = "[Ngoài] Tòa A5";
+                model.RaiseChanged();
+                Assert.IsFalse(Active(harness, Panel + "PlaceInfo"), "a place without a description shows nothing");
             }
         }
 

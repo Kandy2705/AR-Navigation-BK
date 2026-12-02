@@ -27,7 +27,7 @@ namespace TestAR.Tests.Editor.EditMode
             + "\"floors\":[{\"id\":\"f1\",\"floorNumber\":1,\"name\":\"Tầng 1\",\"floorPlanUrl\":null,\"verified\":false,"
             + "\"rooms\":[{\"id\":\"r1\",\"roomCode\":\"B1-101\",\"localX\":null}]}]},"
             + "{\"id\":\"b9-id\",\"name\":\"B9\",\"content\":\"\",\"latitude\":10.773479,\"longitude\":106.660469,\"floors\":[]},"
-            + "{\"id\":\"c5-id\",\"name\":\"C5\",\"content\":null,\"latitude\":10.7743,\"longitude\":106.660949,\"floors\":[]},"
+            + "{\"id\":\"c5-id\",\"name\":\"Tòa C5\",\"content\":\"  Mô tả thử của tòa C5.  \",\"latitude\":10.7743,\"longitude\":106.660949,\"floors\":[]},"
             + "{\"id\":\"lib-id\",\"name\":\"Thư viện\",\"content\":null,\"latitude\":null,\"longitude\":null,\"floors\":[]}"
             + "],\"generatedAt\":\"2026-12-01T08:00:00Z\"},\"errorCode\":null}";
 
@@ -44,12 +44,38 @@ namespace TestAR.Tests.Editor.EditMode
             List<B9RemoteCampusPlace> places = CampusMapResponseParser.Parse(LiveShapedResponse);
 
             Assert.IsNotNull(places);
-            CollectionAssert.AreEqual(new[] { "B1", "B9", "C5", "Thư viện" }, places.Select(p => p.Name).ToArray());
+            CollectionAssert.AreEqual(new[] { "B1", "B9", "Tòa C5", "Thư viện" }, places.Select(p => p.Name).ToArray());
             Assert.AreEqual("b1-id", places[0].Id);
             Assert.AreEqual(10.771881, places[0].Latitude.Value, 1e-9);
             Assert.AreEqual(106.658516, places[0].Longitude.Value, 1e-9);
             Assert.IsFalse(places[3].Latitude.HasValue);
             Assert.IsFalse(places[3].Longitude.HasValue);
+            Assert.IsEmpty(places[0].Description ?? string.Empty, "JsonUtility reads a null content as empty");
+            Assert.AreEqual("  Mô tả thử của tòa C5.  ", places[2].Description);
+        }
+
+        [Test]
+        public void PlaceInfo_FindsTheDescriptionOfThePickedPlace()
+        {
+            try
+            {
+                CampusPlaceInfo.Update(CampusMapResponseParser.Parse(LiveShapedResponse));
+
+                Assert.AreEqual(1, CampusPlaceInfo.Count, "places with an empty description are left out");
+                Assert.AreEqual("Mô tả thử của tòa C5.", CampusPlaceInfo.ForDestination("[Ngoài] Tòa C5"));
+                Assert.AreEqual("Mô tả thử của tòa C5.", CampusPlaceInfo.ForDestination("[Trong] C5 · C5-201"));
+                Assert.AreEqual(string.Empty, CampusPlaceInfo.ForDestination("[Trong] B9 · B9-104"));
+                Assert.AreEqual(string.Empty, CampusPlaceInfo.ForDestination(null));
+
+                CampusPlaceInfo.Update(new[] { new B9RemoteCampusPlace("x", "B2", null, null, new string('a', 400)) });
+                string shortened = CampusPlaceInfo.ForDestination("[Ngoài] B2");
+                Assert.AreEqual(CampusPlaceInfo.MaxLength + 1, shortened.Length);
+                StringAssert.EndsWith("…", shortened);
+            }
+            finally
+            {
+                CampusPlaceInfo.Reset();
+            }
         }
 
         [TestCase(null)]

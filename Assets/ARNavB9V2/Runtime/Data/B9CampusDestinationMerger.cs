@@ -6,18 +6,22 @@ namespace ARNavB9V2.Data
     /// <summary>A place the campus management system knows about (one building of GET /campus/map).</summary>
     public readonly struct B9RemoteCampusPlace
     {
-        public B9RemoteCampusPlace(string id, string name, double? latitude, double? longitude)
+        public B9RemoteCampusPlace(string id, string name, double? latitude, double? longitude, string description = null)
         {
             Id = id;
             Name = name;
             Latitude = latitude;
             Longitude = longitude;
+            Description = description;
         }
 
         public string Id { get; }
         public string Name { get; }
         public double? Latitude { get; }
         public double? Longitude { get; }
+
+        /// <summary>The "Mô tả" field of the admin page: introduction and history of the place.</summary>
+        public string Description { get; }
     }
 
     /// <summary>
