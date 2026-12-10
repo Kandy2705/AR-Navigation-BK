@@ -49,6 +49,8 @@ namespace ARNavB9V2.Vps
         [SerializeField] private B9IndoorSceneContext indoorContext;
         [SerializeField, Min(0f)] private float localizationPoseSettleSeconds = 0.35f;
         [SerializeField] private bool allowSdkInvocationInEditor;
+        [Tooltip("How long a scan waits for MultiSet to sign in before failing (instead of letting the SDK reload the app).")]
+        [SerializeField] private float signInTimeoutSeconds = 15f;
         [SerializeField] private bool externalHandoverControl;
         [Header("HARMONY experiment gates")]
         [SerializeField] private bool useQualityThreshold = true;
@@ -59,6 +61,12 @@ namespace ARNavB9V2.Vps
         [SerializeField, Min(0f)] private float localizationDwellSeconds = 1.2f;
         [SerializeField, Min(0.1f)] private float stablePositionDeltaMeters = 2.5f;
         [SerializeField, Range(1f, 180f)] private float stableHeadingDeltaDegrees = 60f;
+
+        [Header("MultiSet query")]
+        [Tooltip("Lowest MultiSet confidence accepted as a pose. Written to the SDK's _confidenceThreshold "
+                 + "(with confidenceCheck on) when VPS starts, and checked again before the handover. "
+                 + "MultiSet recommends 0.7 for repetitive corridors; the SDK prefab ships 0.3.")]
+        [SerializeField, Range(0f, 1f)] private float sdkConfidenceThreshold = 0.7f;
 
         private UnityEvent localizationInitEvent;
         private UnityEvent localizationRequestedEvent;
@@ -73,6 +81,7 @@ namespace ARNavB9V2.Vps
         private B9HarmonyExperimentProfile experimentProfile =
             B9HarmonyExperimentProfile.For(B9HarmonyVersion.V5_FullHarmony);
         private float localizationSucceededAt = -1f;
+        private bool lastRejectionIsFinal;
         private float vpsStableSince = -1f;
         private bool previousVpsThresholdPassed;
         private bool previousVpsDwellPassed;
@@ -109,6 +118,20 @@ namespace ARNavB9V2.Vps
             ? "VPS"
             : "LastTrusted";
         public string LastGateReason { get; private set; } = string.Empty;
+        public float SdkConfidenceThreshold => sdkConfidenceThreshold;
+
+        /// <summary>True once the SDK accepted the confidence threshold (its fields exist and were written).</summary>
+        public bool SdkConfidenceGateApplied { get; private set; }
+
+        /// <summary>
+        /// VPS query settings for the research log ("vps_manager=…;vps_conf_min=0.70;…"): which MultiSet
+        /// component queries, the confidence floor, whether the SDK took it, and its request attempts.
+        /// Separated by ';' so it fits one CSV cell.
+        /// </summary>
+        public string VpsQueryConfigLabel => B9MultiSetSdk.ConfigLabel(
+            mapLocalizationManager,
+            sdkConfidenceThreshold,
+            SdkConfidenceGateApplied);
         public float CurrentScanElapsedSeconds => scanStartedAt > 0f
             && (State == TransitionState.StartingVps
                 || State == TransitionState.Scanning
@@ -310,12 +333,44 @@ namespace ARNavB9V2.Vps
 
             scanStartedAt = Time.unscaledTime;
             SetState(TransitionState.StartingVps);
-            SetMultiSetLocalizerEnabled(true);
             sdkStartCoroutine = StartCoroutine(StartOfficialMultiSetLocalization());
         }
 
         private IEnumerator StartOfficialMultiSetLocalization()
         {
+            if (RequiresMultiSetSignIn())
+            {
+                // The localizer stays off until MultiSet holds a token: its first request without one makes the SDK
+                // reload build scene 0, which is the app shell (the app restarts on the splash screen).
+                bool requested = B9MultiSetSdk.RequestAuthentication(B9MultiSetSdk.FindSdkManager(sdkManagerRoot));
+                ExperimentDecision?.Invoke("multiset_sign_in_wait", requested ? "requested" : "no_sdk_manager");
+                float deadline = Time.unscaledTime + Mathf.Max(1f, signInTimeoutSeconds);
+                while (!B9MultiSetSdk.HasStoredAccessToken() && Time.unscaledTime < deadline)
+                {
+                    if (State != TransitionState.StartingVps)
+                    {
+                        sdkStartCoroutine = null;
+                        yield break;
+                    }
+                    yield return new WaitForSecondsRealtime(0.25f);
+                }
+
+                if (!B9MultiSetSdk.HasStoredAccessToken())
+                {
+                    sdkStartCoroutine = null;
+                    Fail("Chưa đăng nhập được MultiSet. Kiểm tra mạng rồi thử quét lại.");
+                    yield break;
+                }
+                ExperimentDecision?.Invoke("multiset_sign_in_ready", string.Empty);
+            }
+
+            if (State != TransitionState.StartingVps)
+            {
+                sdkStartCoroutine = null;
+                yield break;
+            }
+            SetMultiSetLocalizerEnabled(true);
+
             // Enabling the component subscribes it to MultiSet authentication again.
             // If authentication completed while it was disabled outdoors, that event
             // is not replayed, so trigger the SDK's public entry point once. MultiSet
@@ -418,11 +473,32 @@ namespace ARNavB9V2.Vps
                 return false;
             }
 
+            ApplySdkQuerySettings();
+
             // The package prefab remains authoritative for autoLocalize,
             // backgroundLocalization, relocalization, frame capture, blur checking
             // and first-localization retry.
             reason = string.Empty;
             return true;
+        }
+
+        /// <summary>
+        /// Raises the SDK's own confidence floor so a weak match in a repetitive corridor counts as a
+        /// failed attempt and MultiSet keeps scanning, instead of reporting success. Other SDK builds
+        /// without these fields keep their defaults; the gate below still rejects weak poses.
+        /// </summary>
+        private void ApplySdkQuerySettings()
+        {
+            if (mapLocalizationManager == null)
+            {
+                SdkConfidenceGateApplied = false;
+                return;
+            }
+
+            SdkConfidenceGateApplied = B9MultiSetSdk.ApplyConfidenceFloor(
+                mapLocalizationManager,
+                sdkConfidenceThreshold);
+            ExperimentDecision?.Invoke("vps_query_config", VpsQueryConfigLabel);
         }
 
         private bool ValidateRuntimeReferences(out string reason)
@@ -563,6 +639,7 @@ namespace ARNavB9V2.Vps
                 {
                     bool waitingForDwellQuality = useTemporalDwell
                                                   && useQualityThreshold
+                                                  && !lastRejectionIsFinal
                                                   && LastMapGatePassed();
                     if (waitingForDwellQuality)
                     {
@@ -727,20 +804,27 @@ namespace ARNavB9V2.Vps
             float positionScore = DescendingScore(LastPositionDeltaMeters, 0.35f, 3f);
             float headingScore = DescendingScore(LastHeadingDeltaDegrees, 5f, 45f);
             float motionScore = Mathf.Min(positionScore, headingScore);
-            bool confidenceAvailable = TryReadLocalizationFloat(
-                out float sdkConfidence,
-                "confidence",
-                "Confidence",
-                "localizationConfidence",
-                "lastConfidence");
-            if (confidenceAvailable && sdkConfidence > 1f)
-                sdkConfidence *= 0.01f;
-            sdkConfidence = Mathf.Clamp01(sdkConfidence);
+            bool confidenceAvailable = B9MultiSetSdk.TryReadConfidence(
+                mapLocalizationManager,
+                out float sdkConfidence);
             LastVpsConfidenceAvailable = confidenceAvailable;
-            // MapLocalizationManager 1.9.2 exposes a no-argument success event. When
-            // confidence is unavailable, successful provider validation is the explicit
-            // fallback signal; availability remains false in CSV for auditability.
+            // The SDK's success event carries no arguments; the confidence is read from its last
+            // result (bestResult on SingleFrameLocalizationManager 1.9.2). When no build exposes it,
+            // successful provider validation is the fallback signal and availability stays false in
+            // the CSV for auditability.
             LastVpsConfidence = confidenceAvailable ? sdkConfidence : 1f;
+            lastRejectionIsFinal = false;
+            if (!B9MultiSetSdk.PassesConfidenceFloor(confidenceAvailable, sdkConfidence, sdkConfidenceThreshold))
+            {
+                // MultiSet: discard poses below the floor rather than accept them. Waiting does not
+                // raise the confidence of this pose, so the attempt is rejected and scanning goes on.
+                failure = $"Confidence VPS {sdkConfidence:0.00} dưới {sdkConfidenceThreshold:0.00}";
+                LastGateReason = failure;
+                lastRejectionIsFinal = true;
+                ExperimentDecision?.Invoke("confidence_below_minimum", failure);
+                return false;
+            }
+
             float confidenceScore = confidenceAvailable
                 ? Mathf.InverseLerp(
                     experimentProfile.MinimumVpsConfidence,
@@ -899,72 +983,9 @@ namespace ARNavB9V2.Vps
 
         private bool TryReadLocalizationString(out string value, params string[] memberNames)
         {
-            value = ReadMemberValue(mapLocalizationManager, memberNames)?.ToString();
-            if (!string.IsNullOrWhiteSpace(value))
-                return true;
-            object response = ReadMemberValue(
-                mapLocalizationManager,
-                "lastLocalizationResult",
-                "localizationResult",
-                "lastResponse",
-                "response");
-            value = ReadMemberValue(response, memberNames)?.ToString();
-            return !string.IsNullOrWhiteSpace(value);
+            return B9MultiSetSdk.TryReadString(mapLocalizationManager, out value, memberNames);
         }
 
-        private bool TryReadLocalizationFloat(out float value, params string[] memberNames)
-        {
-            object raw = ReadMemberValue(mapLocalizationManager, memberNames);
-            if (raw == null)
-            {
-                object response = ReadMemberValue(
-                    mapLocalizationManager,
-                    "lastLocalizationResult",
-                    "localizationResult",
-                    "lastResponse",
-                    "response");
-                raw = ReadMemberValue(response, memberNames);
-            }
-
-            try
-            {
-                if (raw != null)
-                {
-                    value = Convert.ToSingle(raw);
-                    return float.IsFinite(value);
-                }
-            }
-            catch
-            {
-                // Optional SDK metadata can have a vendor-specific representation.
-            }
-            value = 0f;
-            return false;
-        }
-
-        private static object ReadMemberValue(object source, params string[] memberNames)
-        {
-            if (source == null)
-                return null;
-            Type type = source.GetType();
-            for (int i = 0; i < memberNames.Length; i++)
-            {
-                try
-                {
-                    FieldInfo field = type.GetField(memberNames[i], ReflectionFlags);
-                    if (field != null)
-                        return field.GetValue(source);
-                    PropertyInfo property = type.GetProperty(memberNames[i], ReflectionFlags);
-                    if (property != null && property.CanRead)
-                        return property.GetValue(source);
-                }
-                catch
-                {
-                    // Continue through aliases when an SDK property getter is unavailable.
-                }
-            }
-            return null;
-        }
 
         private void ReanchorIndoorNavMesh()
         {
@@ -1039,6 +1060,16 @@ namespace ARNavB9V2.Vps
             StateChanged?.Invoke(value);
         }
 
+        private bool RequiresMultiSetSignIn()
+        {
+#if UNITY_EDITOR
+            // In the editor the scan is simulated unless real SDK calls are allowed.
+            if (!allowSdkInvocationInEditor)
+                return false;
+#endif
+            return !B9MultiSetSdk.HasStoredAccessToken();
+        }
+
         private void SetMultiSetLocalizerEnabled(bool value)
         {
             if (mapLocalizationManager == null)
@@ -1069,26 +1100,7 @@ namespace ARNavB9V2.Vps
 
         private bool TrySetFieldOrProperty(Type type, string memberName, object value)
         {
-            FieldInfo field = type.GetField(memberName, ReflectionFlags);
-            if (field != null && value != null && field.FieldType.IsInstanceOfType(value))
-            {
-                field.SetValue(mapLocalizationManager, value);
-                return true;
-            }
-            if (field != null && value == null)
-            {
-                field.SetValue(mapLocalizationManager, null);
-                return true;
-            }
-
-            PropertyInfo property = type.GetProperty(memberName, ReflectionFlags);
-            if (property != null && property.CanWrite
-                && value != null && property.PropertyType.IsInstanceOfType(value))
-            {
-                property.SetValue(mapLocalizationManager, value);
-                return true;
-            }
-            return false;
+            return B9MultiSetSdk.TrySet(mapLocalizationManager, memberName, value);
         }
 
         private bool IsB10Active => string.Equals(
