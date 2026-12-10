@@ -27,6 +27,39 @@ namespace Game.Features.Settings
             AuthFlow.Clear();
         }
 
+        /// <summary>
+        /// Writes saved profile fields into the cached profile: the backend's copy when it sent one back, otherwise
+        /// what was sent. Email, id and role stay as cached.
+        /// </summary>
+        public static void UpdateCachedProfile(RegisterRes fromServer, ProfileUpdate sent)
+        {
+            string json = PlayerPrefs.GetString(AppConst.KEY_CACHE, string.Empty);
+            RegisterRes cached = string.IsNullOrEmpty(json) ? new RegisterRes() : JsonUtility.FromJson<RegisterRes>(json);
+            cached.name = fromServer?.name ?? sent.Name;
+            cached.phone = fromServer?.phone ?? sent.Phone;
+            cached.gender = fromServer?.gender ?? sent.Gender;
+            cached.birthday = !string.IsNullOrEmpty(fromServer?.birthday)
+                ? fromServer.birthday
+                : sent.Birthday.HasValue ? BirthdayFormat.Backend(sent.Birthday.Value) : cached.birthday;
+            if (!string.IsNullOrEmpty(fromServer?.avatarUrl))
+            {
+                cached.avatarUrl = fromServer.avatarUrl;
+            }
+
+            PlayerPrefs.SetString(AppConst.KEY_CACHE, JsonUtility.ToJson(cached));
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>Keeps the new picture's link so the profile screen loads it next time.</summary>
+        public static void UpdateCachedAvatar(string avatarUrl)
+        {
+            string json = PlayerPrefs.GetString(AppConst.KEY_CACHE, string.Empty);
+            RegisterRes cached = string.IsNullOrEmpty(json) ? new RegisterRes() : JsonUtility.FromJson<RegisterRes>(json);
+            cached.avatarUrl = avatarUrl ?? string.Empty;
+            PlayerPrefs.SetString(AppConst.KEY_CACHE, JsonUtility.ToJson(cached));
+            PlayerPrefs.Save();
+        }
+
         /// <summary>Writes the new email into the cached profile so the profile screen shows it at once.</summary>
         public static void UpdateCachedEmail(string email)
         {

@@ -1,0 +1,6 @@
+{
+    "AutomatedSetup": true,
+    "PhotoLibraryUsageDescription": "Photos access lets you choose a profile picture.",
+    "PhotoLibraryAdditionsUsageDescription": "",
+    "DontAskLimitedPhotosPermissionAutomaticallyOnIos14": true
+}

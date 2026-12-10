@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Game.Features.Auth;
 using Game.Features.Chat;
 using Game.Features.Settings;
@@ -30,6 +31,7 @@ namespace TestAR.Tests.Editor.EditMode
         private IAccountApi originalApi;
         private Action<string> originalOpenUrl;
         private FakeAccountApi api;
+        private IPhotoPicker originalPicker;
 
         [SetUp]
         public void SetUp()
@@ -44,6 +46,7 @@ namespace TestAR.Tests.Editor.EditMode
             originalOpenUrl = ContactInfo.OpenUrl;
             api = new FakeAccountApi();
             AccountServices.Api = api;
+            originalPicker = PhotoPickers.Current;
             AuthFlow.Clear();
             ChatState.Clear();
             NavigationManager.pageHistory.Clear();
@@ -67,6 +70,7 @@ namespace TestAR.Tests.Editor.EditMode
             PlayerPrefs.Save();
             AccountServices.Api = originalApi;
             ContactInfo.OpenUrl = originalOpenUrl;
+            PhotoPickers.Current = originalPicker;
             AuthFlow.Clear();
             ChatState.Clear();
             NavigationManager.pageHistory.Clear();
@@ -293,23 +297,272 @@ namespace TestAR.Tests.Editor.EditMode
 
         // ------------------------------------------------------------------ profile
 
+        private const string ProfileForm = "Content/Form/Viewport/Content/";
+        private const string ProfileCard = ProfileForm + "Card/";
+
         [Test]
-        public void Profile_WhenShown_FillsTheFieldsFromTheCacheAndLocksThem()
+        public void Profile_WhenShown_FillsEditableFieldsFromTheCacheWithNothingToSave()
         {
             using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
             {
                 PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
 
+                ProfileUI page = harness.Open<ProfileUI>();
+
+                Assert.AreEqual("Kandy", harness.Find<UiTextField>(ProfileCard + "NameField").Text);
+                Assert.AreEqual("04384983483", harness.Find<UiTextField>(ProfileCard + "PhoneField").Text);
+                Assert.AreEqual("Nữ", harness.Find<UiSelectField>(ProfileCard + "GenderField").Value);
+                Assert.AreEqual("27/05/2004", harness.Find<UiSelectField>(ProfileCard + "BirthdayField").Value);
+                Assert.IsFalse(harness.Find<TMP_InputField>(ProfileCard + "NameField/Input").readOnly);
+                Assert.IsFalse(harness.Find<TMP_InputField>(ProfileCard + "PhoneField/Input").readOnly);
+                Assert.IsFalse(page.HasChanges);
+                Assert.IsFalse(harness.Find<Button>(ProfileForm + "SaveButton").interactable, "nothing changed yet");
+            }
+        }
+
+        [Test]
+        public void Profile_WhenAFieldChanges_LetsTheUserSave()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                ProfileUI page = harness.Open<ProfileUI>();
+
+                harness.Type(ProfileCard + "NameField", "Kandy Ngô");
+
+                Assert.IsTrue(page.HasChanges);
+                Assert.IsTrue(harness.Find<Button>(ProfileForm + "SaveButton").interactable);
+            }
+        }
+
+        [Test]
+        public void Profile_WhenSaved_SendsTheFourFieldsAndCachesTheBackendCopy()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                api.ServerName = "Kandy Ngô";
+                ProfileUI page = harness.Open<ProfileUI>();
+
+                harness.Type(ProfileCard + "NameField", "  Kandy Ngô ");
+                harness.Type(ProfileCard + "PhoneField", "0912 345 678");
+                harness.Click(ProfileForm + "SaveButton");
+
+                Assert.AreEqual(1, api.ProfileUpdates.Count);
+                ProfileUpdate sent = api.ProfileUpdates[0];
+                Assert.AreEqual("Kandy Ngô", sent.Name, "trimmed");
+                Assert.AreEqual("0912 345 678", sent.Phone);
+                Assert.AreEqual("Nữ", sent.Gender);
+                Assert.AreEqual(new DateTime(2004, 5, 27), sent.Birthday);
+
+                UserProfile cached = UserProfile.Load();
+                Assert.AreEqual("Kandy Ngô", cached.Name);
+                Assert.AreEqual("0912 345 678", cached.Phone);
+                Assert.AreEqual("kandy@example.com", cached.Email, "the email is not part of the update");
+                Assert.IsFalse(page.HasChanges, "the saved values are the new baseline");
+                Assert.IsTrue(harness.Overlay.gameObject.activeSelf, "the saved message shows");
+            }
+        }
+
+        [Test]
+        public void Profile_WhenAFieldIsInvalid_ShowsWhyAndSendsNothing()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
                 harness.Open<ProfileUI>();
 
-                string card = "Content/Form/Viewport/Content/Card/";
-                Assert.AreEqual("Kandy", harness.Find<UiTextField>(card + "NameField").Text);
-                Assert.AreEqual("04384983483", harness.Find<UiTextField>(card + "PhoneField").Text);
-                Assert.AreEqual("Nữ", harness.Find<UiSelectField>(card + "GenderField").Value);
-                Assert.AreEqual("27/05/2004", harness.Find<UiSelectField>(card + "BirthdayField").Value);
-                Assert.IsTrue(harness.Find<TMP_InputField>(card + "NameField/Input").readOnly, "no endpoint to save edits yet");
-                Assert.IsTrue(harness.Find<TMP_InputField>(card + "PhoneField/Input").readOnly);
+                harness.Type(ProfileCard + "PhoneField", "abc");
+                harness.Click(ProfileForm + "SaveButton");
+
+                Assert.AreEqual(ProfileEdit.InvalidPhoneMessage, ProfileError(harness));
+                Assert.AreEqual(0, api.ProfileUpdates.Count);
+
+                harness.Type(ProfileCard + "PhoneField", "0912345678");
+                harness.Type(ProfileCard + "NameField", "   ");
+                harness.Click(ProfileForm + "SaveButton");
+
+                Assert.AreEqual(ProfileEdit.NameMessage, ProfileError(harness));
+                Assert.AreEqual(0, api.ProfileUpdates.Count);
             }
+        }
+
+        [Test]
+        public void Profile_WhenTheBackendRefuses_ShowsItsMessageAndKeepsTheEdit()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                api.ProfileError = "Token Supabase không hợp lệ hoặc đã hết hạn.";
+                ProfileUI page = harness.Open<ProfileUI>();
+
+                harness.Type(ProfileCard + "NameField", "Kandy Ngô");
+                harness.Click(ProfileForm + "SaveButton");
+
+                Assert.AreEqual(api.ProfileError, ProfileError(harness));
+                Assert.AreEqual("Kandy", UserProfile.Load().Name, "nothing cached");
+                Assert.IsTrue(page.HasChanges, "the edit is still there to retry");
+            }
+        }
+
+        [Test]
+        public void Profile_WhenAGenderIsPicked_ShowsItAndCountsAsAChange()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                ProfileUI page = harness.Open<ProfileUI>();
+
+                harness.Click(ProfileCard + "GenderField");
+                Assert.IsTrue(harness.Sheet.IsVisible);
+                harness.Find<UiOptionColumn>("PickerSheet/Panel/Columns/Column1").Select(0, false); // Nam
+                harness.Click("PickerSheet/Panel/DoneButton");
+
+                Assert.AreEqual("Nam", harness.Find<UiSelectField>(ProfileCard + "GenderField").Value);
+                Assert.IsTrue(page.HasChanges);
+            }
+        }
+
+        [Test]
+        public void ProfileEdit_WhenCheckingPhones_AcceptsVietnameseShapes()
+        {
+            Assert.IsTrue(ProfileEdit.IsPhone("0912345678"));
+            Assert.IsTrue(ProfileEdit.IsPhone("0912 345 678"));
+            Assert.IsTrue(ProfileEdit.IsPhone("+84912345678"));
+            Assert.IsTrue(ProfileEdit.IsPhone("04384983483"));
+            Assert.IsFalse(ProfileEdit.IsPhone("12345"));
+            Assert.IsFalse(ProfileEdit.IsPhone("09x2345678"));
+        }
+
+        [Test]
+        public void ProfileEdit_WhenTheBirthdayIsInTheFuture_RefusesIt()
+        {
+            var today = new DateTime(2026, 12, 10);
+            var update = new ProfileUpdate { Name = "A", Phone = "0912345678", Gender = "Nam", Birthday = today.AddDays(1) };
+
+            Assert.AreEqual(ProfileEdit.FutureBirthdayMessage, ProfileEdit.Validate(update, today));
+            update.Birthday = new DateTime(2004, 5, 27);
+            Assert.IsNull(ProfileEdit.Validate(update, today));
+        }
+
+        [Test]
+        public void RestAccountApi_WhenTheBackendWrapsTheUser_ReadsIt()
+        {
+            RegisterRes user = RestAccountApi.ParseProfile(
+                "{\"success\":true,\"data\":{\"name\":\"Kandy\",\"phone\":\"0912345678\",\"gender\":\"Nữ\",\"birthday\":\"2004-05-27T00:00:00Z\"},\"message\":\"ok\"}");
+
+            Assert.NotNull(user);
+            Assert.AreEqual("Kandy", user.name);
+            Assert.IsNull(RestAccountApi.ParseProfile("{\"success\":true}"));
+            Assert.IsNull(RestAccountApi.ParseProfile(string.Empty));
+        }
+
+        [Test]
+        public void Profile_WhenAPhotoIsPicked_UploadsAShrunkJpegAndShowsIt()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                var picker = new FakePhotoPicker { Photo = Solid(1200, 800) };
+                PhotoPickers.Current = picker;
+                api.AvatarUrl = "https://example.com/signed/avatar.jpg";
+                ProfileUI page = harness.Open<ProfileUI>();
+                Assert.IsNull(page.ShownPhoto, "the placeholder shows before a picture exists");
+
+                harness.Click(ProfileForm + "Avatar");
+
+                byte[] sent = api.AvatarUploads.Single();
+                Assert.AreEqual(0xFF, sent[0], "JPEG");
+                Assert.AreEqual(0xD8, sent[1]);
+                var decoded = new Texture2D(2, 2);
+                decoded.LoadImage(sent);
+                Assert.AreEqual(ProfilePhoto.UploadSize, Mathf.Max(decoded.width, decoded.height), "shrunk to the upload size");
+                UnityEngine.Object.DestroyImmediate(decoded);
+
+                Assert.AreSame(picker.Photo, page.ShownPhoto);
+                Assert.IsFalse(harness.Root.transform.Find(ProfileForm + "Avatar/Icon").gameObject.activeSelf);
+                Assert.AreEqual(api.AvatarUrl, UserProfile.Load().AvatarUrl, "the link is kept for next time");
+            }
+        }
+
+        [Test]
+        public void Profile_WhenTheUploadFails_KeepsThePlaceholderAndSaysWhy()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                PhotoPickers.Current = new FakePhotoPicker { Photo = Solid(64, 64) };
+                api.AvatarError = "Ảnh đại diện tối đa 2 MB.";
+                ProfileUI page = harness.Open<ProfileUI>();
+
+                harness.Click(ProfileForm + "Avatar");
+
+                Assert.IsNull(page.ShownPhoto);
+                Assert.AreEqual(api.AvatarError, ProfileError(harness));
+            }
+        }
+
+        [Test]
+        public void Profile_WhenNoPickerExists_SaysSoAndUploadsNothing()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ProfileName, KeyPrefix))
+            {
+                PlayerPrefs.SetString(AppConst.KEY_CACHE, ProfileJson);
+                PhotoPickers.Current = new FakePhotoPicker { Error = PhotoPickers.UnavailableMessage };
+                harness.Open<ProfileUI>();
+
+                harness.Click(ProfileForm + "Avatar");
+
+                Assert.AreEqual(PhotoPickers.UnavailableMessage, ProfileError(harness));
+                Assert.AreEqual(0, api.AvatarUploads.Count);
+            }
+        }
+
+        [Test]
+        public void ProfilePhoto_WhenFitting_KeepsTheAspectAndNeverUpscales()
+        {
+            Assert.AreEqual(new Vector2Int(512, 341), ProfilePhoto.FitWithin(1200, 800, 512));
+            Assert.AreEqual(new Vector2Int(341, 512), ProfilePhoto.FitWithin(800, 1200, 512));
+            Assert.AreEqual(new Vector2Int(300, 200), ProfilePhoto.FitWithin(300, 200, 512));
+        }
+
+        private static Texture2D Solid(int width, int height)
+        {
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            var pixels = new Color32[width * height];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = new Color32(200, 80, 40, 255);
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            return texture;
+        }
+
+        private sealed class FakePhotoPicker : IPhotoPicker
+        {
+            public Texture2D Photo;
+            public string Error;
+
+            public bool Available => Error == null;
+
+            public void Pick(Action<Texture2D> picked, Action<string> failed)
+            {
+                if (Error != null)
+                {
+                    failed(Error);
+                    return;
+                }
+
+                picked(Photo);
+            }
+        }
+
+        private static string ProfileError(PageHarness harness)
+        {
+            Transform label = harness.Root.transform.Find(ProfileForm + "ErrorLabel");
+            return label != null && label.gameObject.activeSelf ? label.GetComponent<TMP_Text>().text : string.Empty;
         }
 
         [Test]
@@ -676,6 +929,12 @@ namespace TestAR.Tests.Editor.EditMode
 
         private sealed class FakeAccountApi : IAccountApi
         {
+            public readonly List<ProfileUpdate> ProfileUpdates = new List<ProfileUpdate>();
+            public readonly List<byte[]> AvatarUploads = new List<byte[]>();
+            public string AvatarUrl;
+            public string AvatarError;
+            public string ProfileError;
+            public string ServerName;
             public readonly List<string> PasswordOtpRequests = new List<string>();
             public readonly List<string> PasswordChanges = new List<string>();
             public readonly List<string> EmailOtpRequests = new List<string>();
@@ -713,6 +972,31 @@ namespace TestAR.Tests.Editor.EditMode
             {
                 EmailChanges.Add(newEmail + "|" + otp);
                 onSuccess();
+            }
+
+            public void UpdateProfile(ProfileUpdate update, Action<RegisterRes> onSuccess, Action<string> onError)
+            {
+                if (ProfileError != null)
+                {
+                    onError(ProfileError);
+                    return;
+                }
+
+                ProfileUpdates.Add(update);
+                // The backend answers with the stored user; ServerName stands in for a value it normalised.
+                onSuccess(new RegisterRes { name = ServerName ?? update.Name, phone = update.Phone, gender = update.Gender });
+            }
+
+            public void UploadAvatar(byte[] jpeg, Action<RegisterRes> onSuccess, Action<string> onError)
+            {
+                if (AvatarError != null)
+                {
+                    onError(AvatarError);
+                    return;
+                }
+
+                AvatarUploads.Add(jpeg);
+                onSuccess(new RegisterRes { avatarUrl = AvatarUrl });
             }
         }
     }

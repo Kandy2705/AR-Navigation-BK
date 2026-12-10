@@ -33,4 +33,7 @@ public class RegisterRes
     public string birthday;
     public string role;
     public string gender;
+
+    /// <summary>Signed link to the profile picture (valid one day); empty without one.</summary>
+    public string avatarUrl;
 }

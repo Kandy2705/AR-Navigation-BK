@@ -85,6 +85,22 @@ namespace Game.Foundation.UI.EditorTools
             Save(page.gameObject, SettingsName);
         }
 
+        /// <summary>Rebuilds only the profile screen (the other settings prefabs keep their fileIDs).</summary>
+        [MenuItem("Tools/UI Canvas/Build Profile Screen")]
+        public static void BuildProfileOnly()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogError("[UiCanvas] Stop Play mode before building the profile screen.");
+                return;
+            }
+
+            BuildProfile();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[UiCanvas] Profile prefab built");
+        }
+
         private static void BuildProfile()
         {
             var page = NewPage<ProfileUI>(ProfileName);
@@ -95,29 +111,79 @@ namespace Game.Foundation.UI.EditorTools
             content.gameObject.AddComponent<UiSafeArea>();
 
             // The form scrolls above the two buttons, so short screens never hide a field behind them.
-            RectTransform form = AddScrollArea(content, "Form", 152f, 660f);
+            RectTransform form = AddScrollArea(content, "Form", 152f, 680f);
             Button back = AddTitleBar(form, "Thông tin cá nhân");
-            AddAvatar(form, 270f);
+            // "Lưu" sits at the end of the title row; it is grey until a field changes.
+            Button save = AddLinkButton(form, "SaveButton", "Lưu", "SemiBold", 16f, UiTheme.TextSecondary,
+                new Vector2(1f, 1f), new Vector2(-12f, -(TitleCenterY - 20f)), new Vector2(64f, 40f));
+            RectTransform avatar = AddAvatar(form, 270f);
+            Button avatarButton = MakeAvatarPickable(avatar, out RawImage photo);
 
             RectTransform card = AddInputCard(form, "Card", ProfileCardTop, 4, ProfileRowHeight);
             UiTextField name = AddInputRow(card, 0, "NameField", "Tên người dùng", null, false, TouchScreenKeyboardType.Default, ProfileRowHeight);
             UiTextField phone = AddInputRow(card, 1, "PhoneField", "Số điện thoại", null, false, TouchScreenKeyboardType.PhonePad, ProfileRowHeight);
             UiSelectField gender = AddSelectRow(card, 2, "GenderField", "Giới tính", ProfileRowHeight);
             UiSelectField birthday = AddSelectRow(card, 3, "BirthdayField", "Ngày sinh", ProfileRowHeight);
+            TextMeshProUGUI error = AddErrorLabel(form, ProfileCardTop + ProfileRowHeight * 4f + 10f);
 
             Button email = AddPillButton(content, "ChangeEmailButton", "Đổi Email", UiTheme.Primary,
                 BottomCenter, new Vector2(0f, ButtonBottomMargin + 56f), ContentWidth);
             Button password = AddPillButton(content, "ChangePasswordButton", "Đổi mật khẩu", UiTheme.Primary,
                 BottomCenter, new Vector2(0f, ButtonBottomMargin), ContentWidth);
 
+            UiPickerSheet sheet = AddPickerSheet(page.transform);
+            UiBusyOverlay busy = AddBusyOverlay(page.transform);
+            UiStatusOverlay saved = AddStatusOverlay(page.transform);
+
             SetReference(page, "backButton", back);
+            SetReference(page, "avatarButton", avatarButton);
+            SetReference(page, "avatarPhoto", photo);
+            SetReference(page, "avatarPlaceholder", avatar.Find("Icon").gameObject);
+            SetReference(page, "saveButton", save);
+            SetReference(page, "saveLabel", save.GetComponentInChildren<TextMeshProUGUI>());
             SetReference(page, "nameField", name);
             SetReference(page, "phoneField", phone);
             SetReference(page, "genderField", gender);
             SetReference(page, "birthdayField", birthday);
+            SetReference(page, "errorLabel", error);
             SetReference(page, "changeEmailButton", email);
             SetReference(page, "changePasswordButton", password);
+            SetReference(page, "pickerSheet", sheet);
+            SetReference(page, "busy", busy);
+            SetReference(page, "savedOverlay", saved);
             Save(page.gameObject, ProfileName);
+        }
+
+        /// <summary>
+        /// The whole tile becomes the tap target; the photo sits in a rounded mask under the pen badge (the badge
+        /// pokes out of the tile, so it must not be masked).
+        /// </summary>
+        private static Button MakeAvatarPickable(RectTransform tile, out RawImage photo)
+        {
+            Image tileImage = tile.GetComponent<Image>();
+            tileImage.raycastTarget = true;
+            var button = tile.gameObject.AddComponent<Button>();
+            button.targetGraphic = tileImage;
+            button.transition = Selectable.Transition.None;
+
+            RectTransform mask = NewStretch(tile, "PhotoMask");
+            AddImage(mask, LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.RoundedR32File)), Color.white, Image.Type.Sliced);
+            mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+            mask.SetSiblingIndex(tile.Find("Icon").GetSiblingIndex() + 1);
+
+            RectTransform photoRect = NewStretch(mask, "Photo");
+            photo = photoRect.gameObject.AddComponent<RawImage>();
+            photo.raycastTarget = false;
+            photoRect.gameObject.SetActive(false);
+            return button;
+        }
+
+        private static UiPickerSheet AddPickerSheet(Transform page)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(UiCanvasRegisterBuilder.PickerSheetPrefab);
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, page);
+            instance.transform.SetAsLastSibling();
+            return instance.GetComponent<UiPickerSheet>();
         }
 
         private static void BuildChangeEmail()
