@@ -72,6 +72,8 @@ namespace Game.Foundation.UI.EditorTools
             AddImage(bubble, Rounded16(), new Color(0f, 0f, 0f, 0.75f), Image.Type.Sliced);
             var bubbleLayout = bubble.gameObject.AddComponent<HorizontalLayoutGroup>();
             bubbleLayout.padding = new RectOffset(14, 14, 4, 4);
+            // The pill can be taller than the one-line label; keep the label in its middle, not at the top.
+            bubbleLayout.childAlignment = TextAnchor.MiddleCenter;
             bubbleLayout.childControlWidth = true;
             bubbleLayout.childControlHeight = true;
             bubbleLayout.childForceExpandWidth = false;
@@ -79,8 +81,9 @@ namespace Game.Foundation.UI.EditorTools
             var bubbleFit = bubble.gameObject.AddComponent<ContentSizeFitter>();
             bubbleFit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             bubbleFit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            // Centred on the glyphs, not the line box: the UI font keeps a 150% line, which would sit the text high in the pill.
             TextMeshProUGUI prompt = AddText(bubble, "Label", ArHudUI.AskPrompt, "Regular", 11f, Color.white,
-                TextAlignmentOptions.Center, Middle, Vector2.zero, new Vector2(80f, 16f));
+                TextAlignmentOptions.CenterGeoAligned, Middle, Vector2.zero, new Vector2(80f, 16f));
             prompt.textWrappingMode = TextWrappingModes.NoWrap;
 
             var bar = new GameObject("SearchBar", typeof(RectTransform)).GetComponent<RectTransform>();

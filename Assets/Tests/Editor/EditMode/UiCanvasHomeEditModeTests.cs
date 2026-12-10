@@ -252,6 +252,28 @@ namespace TestAR.Tests.Editor.EditMode
         }
 
         [Test]
+        public void ArHud_WhenShowingTheDestination_CentresThePromptTextInItsBubble()
+        {
+            using (var harness = new PageHarness(UiCanvasHomeBuilder.ArHudName, KeyPrefix))
+            {
+                ArHudUI page = harness.Open<ArHudUI>();
+                page.SetDestination("B9-104");
+
+                var bubble = harness.Find<RectTransform>("Content/PromptBubble");
+                var label = harness.Find<TMP_Text>("Content/PromptBubble/Label");
+                LayoutRebuilder.ForceRebuildLayoutImmediate(bubble);
+                label.ForceMeshUpdate();
+
+                // Where the glyphs sit vs the middle of the pill, both in the bubble's space.
+                Vector3 textCentre = bubble.InverseTransformPoint(label.transform.TransformPoint(label.textBounds.center));
+                Vector2 bubbleCentre = bubble.rect.center;
+                Assert.AreEqual("Đến B9-104", label.text);
+                Assert.AreEqual(bubbleCentre.y, textCentre.y, 1f, "the text sits in the vertical middle of the pill");
+                Assert.AreEqual(bubbleCentre.x, textCentre.x, 1f, "and in the horizontal middle");
+            }
+        }
+
+        [Test]
         public void ArHud_WhenThereIsNoRoute_HidesClearAndInvitesAQuestion()
         {
             using (var harness = new PageHarness(UiCanvasHomeBuilder.ArHudName, KeyPrefix))

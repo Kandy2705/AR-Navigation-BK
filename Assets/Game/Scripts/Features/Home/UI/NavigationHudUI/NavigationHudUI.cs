@@ -41,8 +41,12 @@ namespace Game.Features.Home
         [SerializeField] private RectTransform destinationPanel;
         [SerializeField] private Button destinationField;
         [SerializeField] private TMP_Text destinationLabel;
-        [Tooltip("Introduction and history of the selected place, from the admin page (campus map).")]
+        [Tooltip("Introduction and history of the selected place from the admin page (campus map): two lines, then \"…\".")]
         [SerializeField] private TMP_Text placeInfoLabel;
+        [Tooltip("Height of the description's two lines (frame units); a one-line text gets a one-line box.")]
+        [SerializeField] private float placeInfoMaxHeight = 36f;
+        [Tooltip("Lines of the description shown before \"…\" (TextMesh Pro does not save maxVisibleLines, so it is set here).")]
+        [SerializeField] private int placeInfoMaxLines = 2;
         [SerializeField] private Button startButton;
         [SerializeField] private GameObject actionsRow;
         [SerializeField] private Button cancelButton;
@@ -64,10 +68,12 @@ namespace Game.Features.Home
         [Header("Layout (frame units)")]
         [Tooltip("Status card top inside the app shell, below the AR page's buttons.")]
         [SerializeField] private float shellTop = 104f;
-        [SerializeField] private float standaloneTop = 20f;
+        [Tooltip("Status card top when the navigation scene runs alone: 20 below the frame's 44-unit status bar.")]
+        [SerializeField] private float standaloneTop = 64f;
         [Tooltip("Destination panel bottom inside the app shell, above the assistant and its search bar.")]
         [SerializeField] private float shellBottom = 124f;
-        [SerializeField] private float standaloneBottom = 20f;
+        [Tooltip("Destination panel bottom when the navigation scene runs alone: 20 above the frame's 34-unit home bar.")]
+        [SerializeField] private float standaloneBottom = 54f;
         [SerializeField] private float sideMargin = 16f;
         [SerializeField] private float minimapGap = 12f;
         [SerializeField] private float minimapSize = 96f;
@@ -80,6 +86,7 @@ namespace Game.Features.Home
         private readonly List<string> versionCodes = new List<string>();
         private IB9NavigationHudModel model;
         private int baseSortingOrder;
+        private string shownPlaceInfo;
 
         public IB9NavigationHudModel Model => model;
 
@@ -92,7 +99,7 @@ namespace Game.Features.Home
             retryButton.onClick.AddListener(() => model?.RetryVps());
             minimapButton.onClick.AddListener(() => model?.ToggleMinimap());
             destinationField.onClick.AddListener(OpenPicker);
-            startButton.onClick.AddListener(() => model?.StartNavigation());
+            startButton.onClick.AddListener(StartOrPick);
             cancelButton.onClick.AddListener(() => model?.CancelNavigation());
             exitButton.onClick.AddListener(() => model?.ExitBuilding());
             markerButton.onClick.AddListener(() => model?.AddResearchMarker());
@@ -180,6 +187,23 @@ namespace Game.Features.Home
             Render();
         }
 
+        /// <summary>"Bắt đầu": guides to the chosen destination, or opens the picker when none is chosen yet.</summary>
+        public void StartOrPick()
+        {
+            if (model == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(model.SelectedDestination))
+            {
+                OpenPicker();
+                return;
+            }
+
+            model.StartNavigation();
+        }
+
         public void OpenResearch()
         {
             researchPanel.SetActive(true);
@@ -241,6 +265,10 @@ namespace Game.Features.Home
             ArNavigationBridge.PublishDestination(state.CancelVisible ? state.ActiveDestination : string.Empty);
         }
 
+        /// <summary>
+        /// Shows the selected place's description in at most two lines ending in "…" (set on the label), the box only
+        /// as tall as the text needs.
+        /// </summary>
         private void RenderPlaceInfo()
         {
             if (placeInfoLabel == null)
@@ -249,8 +277,42 @@ namespace Game.Features.Home
             }
 
             string info = CampusPlaceInfo.ForDestination(model.SelectedDestination);
+            bool visible = !string.IsNullOrEmpty(info);
+            placeInfoLabel.gameObject.SetActive(visible);
+            if (!visible || info == shownPlaceInfo)
+            {
+                shownPlaceInfo = visible ? info : null;
+                return;
+            }
+
+            shownPlaceInfo = info;
+            placeInfoLabel.maxVisibleLines = placeInfoMaxLines;
             placeInfoLabel.text = info;
-            placeInfoLabel.gameObject.SetActive(!string.IsNullOrEmpty(info));
+
+            float width = ((RectTransform)placeInfoLabel.transform).rect.width;
+            float textHeight = width > 0f ? Mathf.Ceil(placeInfoLabel.GetPreferredValues(info, width, 0f).y) : 0f;
+            float boxHeight = textHeight > 0f ? Mathf.Min(textHeight, placeInfoMaxHeight) : placeInfoMaxHeight;
+            var element = placeInfoLabel.GetComponent<LayoutElement>();
+            if (element != null)
+            {
+                element.minHeight = boxHeight;
+                element.preferredHeight = boxHeight;
+            }
+        }
+
+        /// <summary>Height of the description after the last render (frame units); 0 when hidden.</summary>
+        public float PlaceInfoHeight
+        {
+            get
+            {
+                if (placeInfoLabel == null || !placeInfoLabel.gameObject.activeSelf)
+                {
+                    return 0f;
+                }
+
+                var element = placeInfoLabel.GetComponent<LayoutElement>();
+                return element != null ? element.preferredHeight : 0f;
+            }
         }
 
         private void RenderMinimap(B9NavigationHudState state)
@@ -287,7 +349,7 @@ namespace Game.Features.Home
         }
 
         /// <summary>
-        /// The profile marks enabled parts with "✓", which neither Poppins nor its Liberation fallback can draw;
+        /// The profile marks enabled parts with "✓", which neither the UI font nor its Liberation fallback can draw;
         /// a green dot (in Liberation) stands in for it on screen.
         /// </summary>
         public static string FormatHarmony(string profile)

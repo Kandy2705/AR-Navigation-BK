@@ -67,7 +67,7 @@ namespace TestAR.Tests.Editor.EditMode
                 Assert.AreEqual(string.Empty, CampusPlaceInfo.ForDestination("[Trong] B9 · B9-104"));
                 Assert.AreEqual(string.Empty, CampusPlaceInfo.ForDestination(null));
 
-                CampusPlaceInfo.Update(new[] { new B9RemoteCampusPlace("x", "B2", null, null, new string('a', 400)) });
+                CampusPlaceInfo.Update(new[] { new B9RemoteCampusPlace("x", "B2", null, null, new string('a', CampusPlaceInfo.MaxLength + 200)) });
                 string shortened = CampusPlaceInfo.ForDestination("[Ngoài] B2");
                 Assert.AreEqual(CampusPlaceInfo.MaxLength + 1, shortened.Length);
                 StringAssert.EndsWith("…", shortened);

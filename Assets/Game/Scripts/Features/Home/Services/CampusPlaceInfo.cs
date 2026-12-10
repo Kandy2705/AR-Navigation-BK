@@ -10,8 +10,11 @@ namespace Game.Features.Home
     /// </summary>
     public static class CampusPlaceInfo
     {
-        /// <summary>Longer descriptions are cut here so the destination panel stays small over the camera view.</summary>
-        public const int MaxLength = 220;
+        /// <summary>
+        /// Longer descriptions are cut here. The HUD itself shows two lines and ends them in "…", so this only guards
+        /// against a runaway admin entry (the longest campus description is about 560 characters).
+        /// </summary>
+        public const int MaxLength = 600;
 
         private static readonly Dictionary<string, string> Descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 

@@ -481,7 +481,7 @@ namespace Game.Foundation.UI.EditorTools
 
         public static TMP_FontAsset LoadFont(string weight)
         {
-            string path = UiCanvasPaths.PoppinsFontAsset(weight);
+            string path = UiCanvasPaths.FontAsset(weight);
             var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
             if (font == null)
             {

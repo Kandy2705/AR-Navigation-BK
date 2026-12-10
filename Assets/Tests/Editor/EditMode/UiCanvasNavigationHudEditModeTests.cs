@@ -95,19 +95,38 @@ namespace TestAR.Tests.Editor.EditMode
             using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))
             {
                 Assert.IsFalse(Active(harness, Panel + "PlaceInfo"), "nothing to show before the campus map loads");
+                InvokeOnEnable(hud);
 
                 CampusPlaceInfo.Update(new[]
                 {
                     new ARNavB9V2.Data.B9RemoteCampusPlace("1", "Tòa B9", 10.77, 106.66, "Xây năm 1974, nay là nhà học của khoa."),
                 });
-                hud.Render();
 
-                Assert.IsTrue(Active(harness, Panel + "PlaceInfo"));
+                Assert.IsTrue(Active(harness, Panel + "PlaceInfo"), "the HUD redraws when the campus map arrives");
                 Assert.AreEqual("Xây năm 1974, nay là nhà học của khoa.", harness.Find<TMP_Text>(Panel + "PlaceInfo").text);
+                Assert.Less(hud.PlaceInfoHeight, UiCanvasNavigationHudBuilder.PlaceInfoMaxHeight, "a one-line text gets a one-line box");
 
                 model.SelectedDestination = "[Ngoài] Tòa A5";
                 model.RaiseChanged();
                 Assert.IsFalse(Active(harness, Panel + "PlaceInfo"), "a place without a description shows nothing");
+            }
+        }
+
+        [Test]
+        public void Render_WhenTheDescriptionIsLong_ShowsTwoLinesEndingInAnEllipsis()
+        {
+            using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))
+            {
+                string history = string.Join(" ", System.Linq.Enumerable.Repeat("Cơ sở 1 là cơ sở chính của trường.", 15));
+                CampusPlaceInfo.Update(new[] { new ARNavB9V2.Data.B9RemoteCampusPlace("1", "B9", null, null, history) });
+                hud.Render();
+
+                var info = harness.Find<TMP_Text>(Panel + "PlaceInfo");
+                Assert.AreEqual(history, info.text, "the label gets the whole text; TextMesh Pro cuts it on screen");
+                Assert.AreEqual(UiCanvasNavigationHudBuilder.PlaceInfoMaxLines, info.maxVisibleLines);
+                Assert.AreEqual(TextOverflowModes.Ellipsis, info.overflowMode);
+                Assert.AreEqual(TextWrappingModes.Normal, info.textWrappingMode);
+                Assert.AreEqual(UiCanvasNavigationHudBuilder.PlaceInfoMaxHeight, hud.PlaceInfoHeight, 0.01f);
             }
         }
 
@@ -142,7 +161,7 @@ namespace TestAR.Tests.Editor.EditMode
                 model.RaiseChanged();
 
                 Assert.IsTrue(Active(harness, Panel + "Actions/CancelButton"));
-                Assert.AreEqual(-20f, harness.Find<RectTransform>("Content/StatusCard").anchoredPosition.y, 0.01f);
+                Assert.AreEqual(-64f, harness.Find<RectTransform>("Content/StatusCard").anchoredPosition.y, 0.01f);
             }
         }
 
@@ -226,6 +245,22 @@ namespace TestAR.Tests.Editor.EditMode
                 CollectionAssert.AreEqual(
                     new[] { "retry", "minimap", "start", "cancel", "exit", "marker", "trial", "export", "version:V1" },
                     model.Commands);
+            }
+        }
+
+        [Test]
+        public void StartButton_WhenNoDestinationIsChosen_OpensThePickerInsteadOfGuiding()
+        {
+            using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))
+            {
+                model.SelectedDestination = string.Empty;
+                model.RaiseChanged();
+                Assert.AreEqual(NavigationHudUI.NoDestinationLabel, harness.Find<TMP_Text>(Panel + "DestinationField/Label").text);
+
+                harness.Click(Panel + "StartButton");
+
+                Assert.IsTrue(harness.Sheet.IsVisible);
+                CollectionAssert.IsEmpty(model.Commands, "nothing to guide to yet");
             }
         }
 

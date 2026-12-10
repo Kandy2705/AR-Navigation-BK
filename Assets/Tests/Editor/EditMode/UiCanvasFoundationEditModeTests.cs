@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using System.Collections.Generic;
 using Game.Foundation.UI;
 using Game.Foundation.UI.EditorTools;
 using NUnit.Framework;
@@ -64,12 +65,49 @@ namespace TestAR.Tests.Editor.EditMode
         [TestCase("Medium")]
         [TestCase("SemiBold")]
         [TestCase("Bold")]
-        public void PoppinsFont_WhenGenerated_IsDynamicWithVietnameseFallback(string weight)
+        public void UiFont_WhenGenerated_IsDynamicBeVietnamProWithAFallback(string weight)
         {
-            var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(UiCanvasPaths.PoppinsFontAsset(weight));
-            Assert.NotNull(font, "Poppins-" + weight + " SDF" + SetupHint);
+            TMP_FontAsset font = LoadUiFont(weight);
             Assert.AreEqual(TMPro.AtlasPopulationMode.Dynamic, font.atlasPopulationMode);
-            Assert.IsNotEmpty(font.fallbackFontAssetTable, "Poppins lacks most Vietnamese vowels; a fallback is required");
+            Assert.NotNull(font.sourceFontFile, weight);
+            StringAssert.StartsWith("BeVietnamPro", font.sourceFontFile.name);
+            Assert.IsNotEmpty(font.fallbackFontAssetTable, "rare symbols still come from Liberation Sans");
+        }
+
+        // Poppins had no glyph for these, so they were borrowed from the fallback and looked off.
+        [TestCase("Light")]
+        [TestCase("Regular")]
+        [TestCase("Medium")]
+        [TestCase("SemiBold")]
+        [TestCase("Bold")]
+        public void UiFont_WhenGenerated_DrawsEveryVietnameseLetterItself(string weight)
+        {
+            const string vietnamese = "ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵĂÂĐÊÔƠƯỊỜẦ";
+            TMP_FontAsset font = LoadUiFont(weight);
+
+            // No fallback search; tryAddCharacter adds each glyph from the TTF to the dynamic atlas when it exists.
+            bool all = font.HasCharacters(vietnamese, out uint[] missing, false, true);
+
+            var letters = new List<char>();
+            if (missing != null)
+            {
+                foreach (uint code in missing)
+                {
+                    letters.Add((char)code);
+                }
+            }
+
+            Assert.IsTrue(all, weight + " is missing: " + new string(letters.ToArray()));
+        }
+
+        // The screens' line spacing was tuned for a 150% line (Poppins); the new font keeps it.
+        [TestCase("Regular")]
+        [TestCase("SemiBold")]
+        public void UiFont_WhenGenerated_KeepsTheLineHeightTheLayoutsWereTunedFor(string weight)
+        {
+            TMP_FontAsset font = LoadUiFont(weight);
+
+            Assert.AreEqual(font.faceInfo.pointSize * UiCanvasFontGenerator.DesignLineHeightEm, font.faceInfo.lineHeight, 0.01f);
         }
 
         // TextMeshPro/Mobile/Distance Field (TMP's default for Android targets) draws a smeared foot under every glyph.
@@ -78,15 +116,21 @@ namespace TestAR.Tests.Editor.EditMode
         [TestCase("Medium")]
         [TestCase("SemiBold")]
         [TestCase("Bold")]
-        public void PoppinsFont_WhenGenerated_UsesStandardSdfShaderAlsoForItsFallback(string weight)
+        public void UiFont_WhenGenerated_UsesStandardSdfShaderAlsoForItsFallback(string weight)
         {
-            var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(UiCanvasPaths.PoppinsFontAsset(weight));
-            Assert.NotNull(font, "Poppins-" + weight + " SDF" + SetupHint);
-            Assert.AreEqual(UiCanvasPaths.SdfShaderName, font.material.shader.name, "Poppins " + weight);
+            TMP_FontAsset font = LoadUiFont(weight);
+            Assert.AreEqual(UiCanvasPaths.SdfShaderName, font.material.shader.name, weight);
 
             TMP_FontAsset fallback = font.fallbackFontAssetTable[0];
             Assert.AreEqual(UiCanvasPaths.SdfShaderName, fallback.material.shader.name,
-                "fallback glyphs (Vietnamese vowels) are drawn with the fallback's own material");
+                "fallback glyphs are drawn with the fallback's own material");
+        }
+
+        private static TMP_FontAsset LoadUiFont(string weight)
+        {
+            var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(UiCanvasPaths.FontAsset(weight));
+            Assert.NotNull(font, UiCanvasPaths.FontFamily + "-" + weight + " SDF" + SetupHint);
+            return font;
         }
 
         [Test]
