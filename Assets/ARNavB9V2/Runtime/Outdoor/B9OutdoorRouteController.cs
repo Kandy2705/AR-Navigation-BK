@@ -40,11 +40,32 @@ namespace ARNavB9V2.Outdoor
         [SerializeField] private B9RouteRibbonRenderer ribbonRenderer;
         [SerializeField] private string selectedRoomId = "B9-104";
         [SerializeField] private string selectedDestinationId = "B9";
+        [Tooltip("Guide to the serialized room (B9-104) as soon as the scene starts, as the paper trials did. "
+                 + "Off for the app: nothing is guided until the user picks a destination.")]
+        [SerializeField] private bool routeToDefaultRoomOnStart;
         [SerializeField] private float routeRefreshSeconds = 0.6f;
         [SerializeField] private float routeRefreshDistanceMeters = 1.25f;
         [SerializeField] private float minimumStartSampleRadiusMeters = 4f;
         [SerializeField] private float maximumStartSampleRadiusMeters = 18f;
         [SerializeField] private float entranceSampleRadiusMeters = 8f;
+
+        [Header("Route start")]
+        [Tooltip("Start the drawn route under the AR camera instead of at the raw GPS fix. The pose controller pulls "
+                 + "the camera to GPS and ARKit/ARCore track every step in between, so the camera is a far steadier "
+                 + "estimate of where the user stands than a fix with 10-15 m error; the route then starts at the "
+                 + "user's feet and follows them as they walk instead of waiting for the next GPS jump.")]
+        [SerializeField] private bool startRouteAtArCamera = true;
+        [SerializeField] private bool useArCameraStartInEditor;
+        [Tooltip("Use GPS instead while the camera is further than this from the fix (pose not aligned yet).")]
+        [SerializeField] private float maximumCameraGpsGapMeters = 25f;
+
+        [Header("Walkway matching")]
+        [Tooltip("Place the user on the nearest baked walkway when the GPS fix lies beside it, within the fix's own "
+                 + "error. A 10-15 m fix usually lands next to the path, and the route then opened with a sideways "
+                 + "connector across the screen instead of running along the road ahead.")]
+        [SerializeField] private bool matchToWalkway = true;
+        [SerializeField] private float minimumMatchMeters = 2f;
+        [SerializeField] private float maximumMatchMeters = 12f;
 
         private NavMeshPath navMeshPath;
         private Vector3 lastRoutedPosition = Vector3.positiveInfinity;
@@ -55,6 +76,13 @@ namespace ARNavB9V2.Outdoor
         private double activeB10EntranceLongitude;
 
         public RouteState State { get; private set; } = RouteState.NoDestination;
+        public B9RouteRibbonRenderer RibbonRenderer => ribbonRenderer;
+
+        /// <summary>Where the last drawn route started (campus space).</summary>
+        public Vector3 LastRouteStart { get; private set; }
+
+        /// <summary>Compass bearing of the first ~3 m of the last drawn route (0 = North, 90 = East); NaN before one.</summary>
+        public float LastRouteBearingDegrees { get; private set; } = float.NaN;
         public string SelectedRoomId => selectedRoomId;
         public string SelectedDestinationId => selectedDestinationId;
         public string SelectedDestinationName => activeDestinationAnchor != null
@@ -197,8 +225,16 @@ namespace ARNavB9V2.Outdoor
 
         private void Start()
         {
-            if (!string.IsNullOrWhiteSpace(selectedRoomId))
+            if (routeToDefaultRoomOnStart && !string.IsNullOrWhiteSpace(selectedRoomId))
+            {
                 SetDestinationRoom(selectedRoomId);
+                return;
+            }
+
+            // The serialized room only seeds the paper trials; the app starts with no destination.
+            selectedRoomId = string.Empty;
+            selectedDestinationId = string.Empty;
+            SetState(RouteState.NoDestination);
         }
 
         private void Update()
@@ -226,12 +262,14 @@ namespace ARNavB9V2.Outdoor
             if (entranceDistance <= DestinationArrivalRadius)
             {
                 RemainingDistanceMeters = (float)entranceDistance;
+                // Retries wait for nextRefreshTime too: without a drawn path a failing calculation would
+                // otherwise run every frame.
                 bool routeNeedsRefresh = ribbonRenderer != null
+                                         && Time.unscaledTime >= nextRefreshTime
                                          && (!ribbonRenderer.HasVisiblePath
-                                             || (Time.unscaledTime >= nextRefreshTime
-                                                 && Vector3.Distance(
-                                                     lastRoutedPosition,
-                                                     locationProvider.CampusPosition) >= routeRefreshDistanceMeters));
+                                             || Vector3.Distance(
+                                                 lastRoutedPosition,
+                                                 RouteStartPosition()) >= routeRefreshDistanceMeters);
                 if (routeNeedsRefresh)
                 {
                     nextRefreshTime = Time.unscaledTime + routeRefreshSeconds;
@@ -246,17 +284,81 @@ namespace ARNavB9V2.Outdoor
                 return;
             }
 
+            // A failed calculation leaves no visible path; it is retried every routeRefreshSeconds,
+            // not every frame (a device log showed 24 failing recalculations a second near the B9 door).
+            if (Time.unscaledTime < nextRefreshTime)
+                return;
             if (ribbonRenderer != null
                 && ribbonRenderer.HasVisiblePath
-                && (Time.unscaledTime < nextRefreshTime
-                    || Vector3.Distance(lastRoutedPosition, locationProvider.CampusPosition)
-                    < routeRefreshDistanceMeters))
+                && Vector3.Distance(lastRoutedPosition, RouteStartPosition())
+                < routeRefreshDistanceMeters)
                 return;
 
             nextRefreshTime = Time.unscaledTime + routeRefreshSeconds;
             CalculateRoute(
                 RouteState.NavigatingToB9Entrance,
                 preserveGuidanceOnFailure: false);
+        }
+
+        /// <summary>
+        /// Where the route starts and how far the user has moved since the last one: the AR camera's ground point
+        /// (see <see cref="startRouteAtArCamera"/>), or the GPS fix in the editor, without a camera, or while the
+        /// camera is still far from the fix.
+        /// </summary>
+        public Vector3 RouteStartPosition()
+        {
+            Vector3 gps = locationProvider != null ? locationProvider.CampusPosition : Vector3.zero;
+            Camera camera = ribbonRenderer != null ? ribbonRenderer.ReferenceCamera : null;
+            if (!startRouteAtArCamera || camera == null)
+                return gps;
+#if UNITY_EDITOR
+            if (!useArCameraStartInEditor)
+                return gps;
+#endif
+            return ChooseRouteStart(gps, camera.transform.position, maximumCameraGpsGapMeters);
+        }
+
+        /// <summary>
+        /// <paramref name="position"/> moved onto the nearest school-ground walkway when that is within the GPS error
+        /// (clamped to <see cref="minimumMatchMeters"/>..<see cref="maximumMatchMeters"/>); unchanged otherwise or
+        /// without a baked NavMesh. Only the horizontal position moves.
+        /// </summary>
+        public Vector3 MatchToWalkway(Vector3 position, float accuracyMeters)
+        {
+            if (!matchToWalkway || schoolGroundNavMesh == null || schoolGroundNavMesh.navMeshData == null)
+                return position;
+
+            float radius = WalkwayMatchRadius(accuracyMeters, minimumMatchMeters, maximumMatchMeters);
+            if (!NavMesh.SamplePosition(position, out NavMeshHit hit, radius, GetSchoolGroundFilter()))
+                return position;
+            return ChooseMatchedPosition(position, hit.position, radius);
+        }
+
+        /// <summary>How far a fix may be pulled: its reported error, within sane bounds (unknown error uses the maximum).</summary>
+        public static float WalkwayMatchRadius(float accuracyMeters, float minimumMeters, float maximumMeters)
+        {
+            return float.IsFinite(accuracyMeters) && accuracyMeters > 0f
+                ? Mathf.Clamp(accuracyMeters, minimumMeters, maximumMeters)
+                : maximumMeters;
+        }
+
+        /// <summary>The walkway point at the fix's height when it is within <paramref name="radius"/> horizontally, else the fix.</summary>
+        public static Vector3 ChooseMatchedPosition(Vector3 position, Vector3 walkwayPoint, float radius)
+        {
+            float gap = Vector2.Distance(
+                new Vector2(position.x, position.z),
+                new Vector2(walkwayPoint.x, walkwayPoint.z));
+            return gap <= radius ? new Vector3(walkwayPoint.x, position.y, walkwayPoint.z) : position;
+        }
+
+        /// <summary>The camera's point at the fix's height, unless it is more than <paramref name="maximumGapMeters"/> from the fix.</summary>
+        public static Vector3 ChooseRouteStart(Vector3 gpsPosition, Vector3 cameraPosition, float maximumGapMeters)
+        {
+            var cameraGround = new Vector3(cameraPosition.x, gpsPosition.y, cameraPosition.z);
+            float gap = Vector2.Distance(
+                new Vector2(cameraGround.x, cameraGround.z),
+                new Vector2(gpsPosition.x, gpsPosition.z));
+            return gap <= maximumGapMeters ? cameraGround : gpsPosition;
         }
 
         public bool SetDestinationRoom(string roomId)
@@ -350,7 +452,7 @@ namespace ARNavB9V2.Outdoor
 
             if (successState != RouteState.ArrivedAtB9Entrance)
                 SetState(RouteState.Calculating);
-            Vector3 userPosition = locationProvider.CampusPosition;
+            Vector3 userPosition = RouteStartPosition();
             lastRoutedPosition = userPosition;
             float gpsAccuracy = locationProvider.HorizontalAccuracyMeters;
             float startSampleRadius = float.IsFinite(gpsAccuracy)
@@ -402,8 +504,10 @@ namespace ARNavB9V2.Outdoor
 
                 if (!preserveGuidanceOnFailure)
                 {
-                    ribbonRenderer.ClearPath();
-                    RemainingDistanceMeters = 0f;
+                    // Keep the last drawn route: a single failed sample (GPS jump, edge of the baked area)
+                    // should not blank the guidance; the next refresh replaces it.
+                    if (ribbonRenderer == null || !ribbonRenderer.HasVisiblePath)
+                        RemainingDistanceMeters = 0f;
                     SetState(RouteState.RouteUnavailable);
                 }
                 else
@@ -422,8 +526,39 @@ namespace ARNavB9V2.Outdoor
 
             RemainingDistanceMeters = CalculateDistance(points);
             ribbonRenderer.SetPath(points);
+            RecordRouteStart(points);
             SetState(successState);
             return true;
+        }
+
+        private void RecordRouteStart(IReadOnlyList<Vector3> points)
+        {
+            LastRouteStart = points[0];
+            LastRouteBearingDegrees = InitialBearingDegrees(points, 3f);
+        }
+
+        /// <summary>Bearing from the first point to the point <paramref name="lookAheadMeters"/> along the polyline (X East, Z North).</summary>
+        public static float InitialBearingDegrees(IReadOnlyList<Vector3> points, float lookAheadMeters)
+        {
+            if (points == null || points.Count < 2)
+                return float.NaN;
+
+            Vector3 start = points[0];
+            Vector3 target = points[points.Count - 1];
+            float travelled = 0f;
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                float segment = Vector3.Distance(points[i], points[i + 1]);
+                if (travelled + segment >= lookAheadMeters)
+                {
+                    target = Vector3.Lerp(points[i], points[i + 1], (lookAheadMeters - travelled) / Mathf.Max(segment, 1e-4f));
+                    break;
+                }
+                travelled += segment;
+            }
+
+            float bearing = Mathf.Atan2(target.x - start.x, target.z - start.z) * Mathf.Rad2Deg;
+            return Mathf.Repeat(bearing, 360f);
         }
 
         private bool ResolveActiveDestination()
@@ -492,7 +627,7 @@ namespace ARNavB9V2.Outdoor
                 return false;
 
             Vector3 start = locationProvider != null
-                ? locationProvider.CampusPosition
+                ? RouteStartPosition()
                 : b10Entrances.Entrances[0].position;
             float bestDistance = float.PositiveInfinity;
             var candidatePath = new NavMeshPath();
@@ -539,7 +674,7 @@ namespace ARNavB9V2.Outdoor
         {
             var directGuide = new List<Vector3>(2)
             {
-                locationProvider.CampusPosition,
+                RouteStartPosition(),
                 destination.position,
             };
             RemainingDistanceMeters = CalculateDistance(directGuide);

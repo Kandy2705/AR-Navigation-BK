@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -24,6 +25,10 @@ namespace ARNavB9V2.Outdoor
         [SerializeField] private bool lockToEstimatedCameraGround = true;
         [SerializeField] private float assumedPhoneHeightMeters = 1.45f;
         [SerializeField] private bool useCameraGroundLockInEditor;
+        [Tooltip("The ground follows the camera height with this time constant (seconds), so the route stays on the ground as AR tracking settles, without bobbing with every step.")]
+        [SerializeField] private float groundSmoothingSeconds = 2.5f;
+        [Tooltip("A camera height change larger than this (meters) is taken at once: AR tracking started or was reset.")]
+        [SerializeField] private float groundSnapMeters = 0.8f;
         [SerializeField] private float metersPerChevronTile = 2.5f;
         [SerializeField] private float pathStartTrimMeters = 1.2f;
         [SerializeField, Range(0, 4)] private int cornerSmoothingIterations = 2;
@@ -37,6 +42,8 @@ namespace ARNavB9V2.Outdoor
         private Mesh minimapMesh;
         private bool hasEstimatedGroundHeight;
         private float estimatedGroundHeight;
+        // Ground height the current mesh was built at; the mesh is moved by the difference as the estimate changes.
+        private float builtGroundHeight;
         private MaterialPropertyBlock reliabilityPropertyBlock;
         private bool adaptiveReliabilityPresentation;
         private float presentedReliability = 1f;
@@ -44,6 +51,16 @@ namespace ARNavB9V2.Outdoor
         public bool HasVisiblePath { get; private set; }
         public Mesh RouteMesh => ribbonMesh;
         public MeshRenderer RouteMeshRenderer => ribbonRenderer;
+
+        /// <summary>The AR camera the route is laid out for (Camera.main when none was assigned).</summary>
+        public Camera ReferenceCamera
+        {
+            get
+            {
+                ResolveGroundReferenceCamera();
+                return groundReferenceCamera;
+            }
+        }
 
         public void Configure(Material border, Material center, Camera referenceCamera = null)
         {
@@ -101,11 +118,59 @@ namespace ARNavB9V2.Outdoor
             ApplyReliabilityPresentation(minimapRenderer);
         }
 
+        /// <summary>World Y of the drawn route surface right now (mesh height plus the ground follow), NaN without a path.</summary>
+        public float DrawnRouteHeight => HasVisiblePath && ribbonFilter != null
+            ? builtGroundHeight + heightOffsetMeters + ribbonFilter.transform.position.y
+            : float.NaN;
+
+        /// <summary>First points of the last path drawn (world), for the experiment log.</summary>
+        public Vector3[] LastDrawnStart { get; private set; } = Array.Empty<Vector3>();
+
+        /// <summary>Raised after a new path was drawn.</summary>
+        public event Action PathDrawn;
+
+        /// <summary>Current estimate of the ground height under the user (world Y), when the camera lock is in use.</summary>
+        public bool TryGetGroundHeight(out float groundHeight)
+        {
+            groundHeight = estimatedGroundHeight;
+            return hasEstimatedGroundHeight && ShouldUseCameraGroundLock();
+        }
+
+        /// <summary>
+        /// Next ground estimate: the camera height minus the phone height, followed with a time constant so walking
+        /// does not make the route bob; a jump larger than <paramref name="snapMeters"/> (tracking start or reset) is
+        /// taken at once.
+        /// </summary>
+        public static float NextGroundHeight(
+            float currentGround,
+            float cameraHeight,
+            float phoneHeight,
+            float deltaTime,
+            float smoothingSeconds,
+            float snapMeters)
+        {
+            float target = cameraHeight - Mathf.Max(0.5f, phoneHeight);
+            if (Mathf.Abs(target - currentGround) > snapMeters)
+                return target;
+            float blend = 1f - Mathf.Exp(-Mathf.Max(0f, deltaTime) / Mathf.Max(0.01f, smoothingSeconds));
+            return Mathf.Lerp(currentGround, target, blend);
+        }
+
+        private void LateUpdate()
+        {
+            if (!HasVisiblePath || !ShouldUseCameraGroundLock())
+                return;
+            UpdateGroundEstimate(Time.unscaledDeltaTime);
+            ApplyGroundOffset();
+        }
+
         public void SetPath(IReadOnlyList<Vector3> points)
         {
             ResolveGroundReferenceCamera();
-            CaptureEstimatedGroundHeightIfNeeded();
+            UpdateGroundEstimate(0f);
+            builtGroundHeight = estimatedGroundHeight;
             EnsureVisualObject();
+            ApplyGroundOffset();
             List<Vector3> cleaned = RemoveDuplicatePoints(points);
             if (cleaned.Count < 2)
             {
@@ -140,6 +205,12 @@ namespace ARNavB9V2.Outdoor
             ribbonRenderer.enabled = true;
             minimapRenderer.enabled = true;
             HasVisiblePath = true;
+            int shown = Mathf.Min(3, cleaned.Count);
+            var start = new Vector3[shown];
+            for (int i = 0; i < shown; i++)
+                start[i] = new Vector3(cleaned[i].x, ResolveRouteHeight(cleaned[i].y), cleaned[i].z);
+            LastDrawnStart = start;
+            PathDrawn?.Invoke();
             SetReliabilityPresentation(adaptiveReliabilityPresentation, presentedReliability);
         }
 
@@ -321,13 +392,43 @@ namespace ARNavB9V2.Outdoor
                 groundReferenceCamera = Camera.main;
         }
 
-        private void CaptureEstimatedGroundHeightIfNeeded()
+        private void UpdateGroundEstimate(float deltaTime)
         {
-            if (hasEstimatedGroundHeight || !ShouldUseCameraGroundLock())
+            if (!ShouldUseCameraGroundLock())
                 return;
-            estimatedGroundHeight = groundReferenceCamera.transform.position.y
-                                    - Mathf.Max(0.5f, assumedPhoneHeightMeters);
-            hasEstimatedGroundHeight = true;
+            float cameraHeight = groundReferenceCamera.transform.position.y;
+            if (!hasEstimatedGroundHeight)
+            {
+                estimatedGroundHeight = cameraHeight - Mathf.Max(0.5f, assumedPhoneHeightMeters);
+                hasEstimatedGroundHeight = true;
+                return;
+            }
+            estimatedGroundHeight = NextGroundHeight(
+                estimatedGroundHeight,
+                cameraHeight,
+                assumedPhoneHeightMeters,
+                deltaTime,
+                groundSmoothingSeconds,
+                groundSnapMeters);
+        }
+
+        // The mesh keeps the height it was built at; its objects move by how far the ground estimate has moved since.
+        private void ApplyGroundOffset()
+        {
+            float offset = hasEstimatedGroundHeight && ShouldUseCameraGroundLock()
+                ? estimatedGroundHeight - builtGroundHeight
+                : 0f;
+            MoveVisual(ribbonFilter, offset);
+            MoveVisual(minimapFilter, offset);
+        }
+
+        private void MoveVisual(MeshFilter visual, float offset)
+        {
+            if (visual == null)
+                return;
+            Vector3 position = visual.transform.position;
+            position.y = transform.position.y + offset;
+            visual.transform.position = position;
         }
 
         private void ApplyReliabilityPresentation(MeshRenderer target)

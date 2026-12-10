@@ -50,6 +50,9 @@ namespace ARNavB9V2.UI
         [SerializeField] private B9ReliableNavigationController reliabilityController;
         [SerializeField] private B9HarmonyExperimentController harmonyExperiment;
         [SerializeField] private B10BuildingAuthoring b10Building;
+        [Tooltip("Select B9-104 and start guiding as soon as the scene loads, as the paper trials did. "
+                 + "Off for the app: the destination field stays empty until the user picks one.")]
+        [SerializeField] private bool startDefaultDestination;
 
         private readonly B9NavigationHudState state = new B9NavigationHudState();
         private readonly List<string> destinationChoices = new List<string>();
@@ -269,7 +272,7 @@ namespace ARNavB9V2.UI
         private void Start()
         {
             BuildInterface();
-            if (built)
+            if (built && startDefaultDestination)
                 ApplyDestinationChoice(selectedChoice);
             NotifyChanged();
         }
@@ -283,14 +286,21 @@ namespace ARNavB9V2.UI
             NotifyChanged();
         }
 
-        /// <summary>Fills the destination list, selects the default (B9-104) and computes the first state.</summary>
+        /// <summary>
+        /// Fills the destination list and computes the first state. The previous choice stays selected when it is still
+        /// listed; otherwise nothing is selected, or B9-104 with <see cref="startDefaultDestination"/>.
+        /// </summary>
         private void BuildInterface()
         {
             if (building == null)
                 return;
 
             built = true;
-            selectedChoice = BuildDestinationChoices();
+            string previous = selectedChoice;
+            string defaultChoice = BuildDestinationChoices();
+            selectedChoice = !string.IsNullOrEmpty(previous) && destinationChoiceValues.ContainsKey(previous)
+                ? previous
+                : startDefaultDestination ? defaultChoice : string.Empty;
             ApplyMinimapPresentation();
             RefreshStatus();
         }

@@ -38,6 +38,7 @@ namespace ARNavB9V2.Outdoor
         private float lastSampleReceivedAt = -1f;
         private Vector3 targetCampusPosition;
         private Vector3 presentationVelocity;
+        private double lastCompassTimestamp;
 
         public LocationState State { get; private set; } = LocationState.Disabled;
         public Vector3 CampusPosition { get; private set; }
@@ -45,8 +46,15 @@ namespace ARNavB9V2.Outdoor
         public double Latitude { get; private set; }
         public double Longitude { get; private set; }
         public float HorizontalAccuracyMeters { get; private set; } = float.PositiveInfinity;
+        /// <summary>Latest compass reading (true North, degrees). Refreshed every frame the compass reports, not only with GPS fixes.</summary>
         public float HeadingDegrees { get; private set; }
         public bool HasHeading { get; private set; }
+
+        /// <summary>Goes up by one with each new compass reading, so callers can tell a fresh heading from a repeated one.</summary>
+        public int HeadingVersion { get; private set; }
+
+        /// <summary>The compass's own error estimate in degrees (negative or infinite when unknown).</summary>
+        public float HeadingAccuracyDegrees { get; private set; } = float.PositiveInfinity;
         public int SampleVersion { get; private set; }
         public bool HasReliableFix => State == LocationState.Ready;
         public float SampleAgeSeconds => lastSampleReceivedAt < 0f
@@ -160,8 +168,32 @@ namespace ARNavB9V2.Outdoor
             }
 #endif
             if (Input.location.status == LocationServiceStatus.Running)
+            {
+                SampleDeviceCompass();
                 SampleDeviceLocation();
+            }
             AdvancePresentationPosition();
+        }
+
+        // The heading used to be read only when a GPS fix arrived; GPS can stay silent for many seconds while the
+        // user turns, and the AR world was then turned toward a stale heading. The compass is read on its own clock.
+        private void SampleDeviceCompass()
+        {
+            if (!Input.compass.enabled)
+            {
+                HasHeading = false;
+                return;
+            }
+
+            double timestamp = Input.compass.timestamp;
+            if (timestamp <= 0d || timestamp <= lastCompassTimestamp)
+                return;
+
+            lastCompassTimestamp = timestamp;
+            HeadingDegrees = Mathf.Repeat(Input.compass.trueHeading, 360f);
+            HeadingAccuracyDegrees = Input.compass.headingAccuracy;
+            HasHeading = true;
+            HeadingVersion++;
         }
 
         private void SampleDeviceLocation()
@@ -181,10 +213,6 @@ namespace ARNavB9V2.Outdoor
             Latitude = sample.latitude;
             Longitude = sample.longitude;
             HorizontalAccuracyMeters = sample.horizontalAccuracy;
-            HasHeading = Input.compass.enabled;
-            HeadingDegrees = HasHeading
-                ? Mathf.Repeat(Input.compass.trueHeading, 360f)
-                : 0f;
 
             Vector3 rawPosition = mapDefinition.GpsToCampus(Latitude, Longitude);
             if (!hasSmoothedPosition)
@@ -244,7 +272,10 @@ namespace ARNavB9V2.Outdoor
             Latitude = latitude;
             Longitude = longitude;
             HorizontalAccuracyMeters = 2f;
+            if (!HasHeading || Mathf.Abs(Mathf.DeltaAngle(HeadingDegrees, editorMockHeadingDegrees)) > 0.01f || changed)
+                HeadingVersion++;
             HeadingDegrees = Mathf.Repeat(editorMockHeadingDegrees, 360f);
+            HeadingAccuracyDegrees = 5f;
             HasHeading = true;
             State = LocationState.Ready;
             hasSmoothedPosition = true;

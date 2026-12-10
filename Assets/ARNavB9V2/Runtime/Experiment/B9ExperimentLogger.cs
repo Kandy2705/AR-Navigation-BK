@@ -9,6 +9,7 @@ using ARNavB9V2.Reliability;
 using ARNavB9V2.Scene;
 using ARNavB9V2.Vps;
 using UnityEngine;
+using UnityEngine.XR.ARFoundation;
 
 namespace ARNavB9V2.Experiment
 {
@@ -46,6 +47,8 @@ namespace ARNavB9V2.Experiment
         private B9HarmonyExperimentProfile harmonyProfile =
             B9HarmonyExperimentProfile.For(B9HarmonyVersion.V5_FullHarmony);
         private B9AdaptiveHandoverPolicy adaptivePolicy;
+        private B9OutdoorPoseController outdoorPose;
+        private B9RouteRibbonRenderer outdoorRibbon;
 
         public bool IsRecording => eventsWriter != null && samplesWriter != null;
         public string SessionId { get; private set; } = string.Empty;
@@ -113,6 +116,10 @@ namespace ARNavB9V2.Experiment
 
         private void OnEnable()
         {
+            if (outdoorPose == null)
+                outdoorPose = FindFirstObjectByType<B9OutdoorPoseController>(FindObjectsInactive.Include);
+            if (outdoorRibbon == null && outdoorRoute != null)
+                outdoorRibbon = outdoorRoute.RibbonRenderer;
             Subscribe();
             Application.lowMemory += HandleLowMemory;
             if (autoStartSession && !IsRecording)
@@ -197,7 +204,13 @@ namespace ARNavB9V2.Experiment
                 + "position_jump_m,heading_jump_deg,candidate_source,gps_threshold_passed,"
                 + "vps_threshold_passed,gps_dwell_gate_passed,vps_dwell_gate_passed,decision_reason,"
                 + "gate_gps_threshold,gate_vps_threshold,gate_gps_dwell_s,gate_vps_dwell_s,"
-                + "policy_version,policy_status,policy_inference_ms");
+                + "policy_version,policy_status,policy_inference_ms,"
+                // AR alignment diagnostics (appended last so existing analysis keeps its columns).
+                + "ar_camera_yaw_deg,camera_compass_gap_deg,pose_heading_error_deg,pose_aligned_age_s,"
+                + "walkway_match_m,route_start_x,route_start_z,route_bearing_deg,"
+                // Where the AR camera thinks it is, and where the route is drawn relative to it.
+                + "ar_session_state,ar_not_tracking_reason,camera_x,camera_y,camera_z,camera_pitch_deg,"
+                + "camera_roll_deg,ground_estimate_y,route_drawn_y,camera_above_route_m");
 
             sessionStartedAt = Time.unscaledTime;
             nextSampleAt = Time.unscaledTime;
@@ -217,7 +230,9 @@ namespace ARNavB9V2.Experiment
                 ? reliabilityController.ActiveSource
                 : B9PoseSource.Gps;
             finalReason = string.Empty;
-            WriteEventRow("trial_started", string.Empty, string.Empty, "auto=" + autoStartSession);
+            // The VPS query settings go with every trial, so runs before and after a MultiSet change can be told apart.
+            string vpsConfig = vpsTransition != null ? ";" + vpsTransition.VpsQueryConfigLabel : string.Empty;
+            WriteEventRow("trial_started", string.Empty, string.Empty, "auto=" + autoStartSession + vpsConfig);
             WriteSummary(completed: false);
             FlushWriters();
         }
@@ -257,6 +272,8 @@ namespace ARNavB9V2.Experiment
         {
             if (outdoorRoute != null)
                 outdoorRoute.StateChanged += HandleOutdoorStateChanged;
+            if (outdoorRibbon != null)
+                outdoorRibbon.PathDrawn += HandleOutdoorPathDrawn;
             if (vpsTransition != null)
                 vpsTransition.StateChanged += HandleVpsStateChanged;
             if (indoorRoute != null)
@@ -272,6 +289,8 @@ namespace ARNavB9V2.Experiment
         {
             if (outdoorRoute != null)
                 outdoorRoute.StateChanged -= HandleOutdoorStateChanged;
+            if (outdoorRibbon != null)
+                outdoorRibbon.PathDrawn -= HandleOutdoorPathDrawn;
             if (vpsTransition != null)
                 vpsTransition.StateChanged -= HandleVpsStateChanged;
             if (indoorRoute != null)
@@ -526,8 +545,74 @@ namespace ARNavB9V2.Experiment
                 PolicyActive() ? adaptivePolicy.PolicyVersion : string.Empty,
                 PolicyActive() ? adaptivePolicy.Status : string.Empty,
                 PolicyActive() ? Format(adaptivePolicy.LastInferenceMilliseconds) : string.Empty,
+                CameraYaw(),
+                CameraCompassGap(),
+                outdoorPose != null ? Format(outdoorPose.LastHeadingErrorDegrees) : string.Empty,
+                outdoorPose != null && outdoorPose.LastAlignedAt >= 0f
+                    ? Format(Time.unscaledTime - outdoorPose.LastAlignedAt)
+                    : string.Empty,
+                outdoorPose != null ? Format(outdoorPose.LastWalkwayMatchMeters) : string.Empty,
+                outdoorRoute != null ? Format(outdoorRoute.LastRouteStart.x) : string.Empty,
+                outdoorRoute != null ? Format(outdoorRoute.LastRouteStart.z) : string.Empty,
+                outdoorRoute != null && float.IsFinite(outdoorRoute.LastRouteBearingDegrees)
+                    ? Format(outdoorRoute.LastRouteBearingDegrees)
+                    : string.Empty,
+                ARSession.state.ToString(),
+                ARSession.notTrackingReason.ToString(),
             };
+            Array.Resize(ref columns, columns.Length + 8);
+            WriteCameraColumns(columns, columns.Length - 8);
             WriteCsv(samplesWriter, columns);
+        }
+
+        private void WriteCameraColumns(string[] columns, int at)
+        {
+            for (int i = at; i < columns.Length; i++)
+                columns[i] = string.Empty;
+            Camera camera = outdoorPose != null ? outdoorPose.ArCamera : null;
+            if (camera == null)
+                return;
+            Vector3 position = camera.transform.position;
+            Vector3 euler = camera.transform.eulerAngles;
+            columns[at] = Format(position.x);
+            columns[at + 1] = Format(position.y);
+            columns[at + 2] = Format(position.z);
+            columns[at + 3] = Format(Mathf.DeltaAngle(0f, euler.x));
+            columns[at + 4] = Format(Mathf.DeltaAngle(0f, euler.z));
+            if (outdoorRibbon == null)
+                return;
+            if (outdoorRibbon.TryGetGroundHeight(out float ground))
+                columns[at + 5] = Format(ground);
+            float drawn = outdoorRibbon.DrawnRouteHeight;
+            columns[at + 6] = Format(drawn);
+            columns[at + 7] = Format(position.y - drawn);
+        }
+
+        // One row per drawn outdoor path: the camera pose and the first points, to tell a misplaced route from a
+        // misplaced camera.
+        private void HandleOutdoorPathDrawn()
+        {
+            if (!IsRecording || outdoorRibbon == null)
+                return;
+            var note = new StringBuilder();
+            Camera camera = outdoorPose != null ? outdoorPose.ArCamera : null;
+            if (camera != null)
+            {
+                Vector3 p = camera.transform.position;
+                Vector3 e = camera.transform.eulerAngles;
+                note.Append("camera=").Append(Format(p.x)).Append(' ').Append(Format(p.y)).Append(' ')
+                    .Append(Format(p.z)).Append(";yaw=").Append(Format(e.y)).Append(";pitch=")
+                    .Append(Format(Mathf.DeltaAngle(0f, e.x))).Append(";roll=")
+                    .Append(Format(Mathf.DeltaAngle(0f, e.z)));
+            }
+            note.Append(";tracking=").Append(ARSession.state).Append('/').Append(ARSession.notTrackingReason);
+            Vector3[] start = outdoorRibbon.LastDrawnStart;
+            for (int i = 0; i < start.Length; i++)
+            {
+                note.Append(";p").Append(i).Append('=').Append(Format(start[i].x)).Append(' ')
+                    .Append(Format(start[i].y)).Append(' ').Append(Format(start[i].z));
+            }
+            WriteEventRow("route_drawn", string.Empty, string.Empty, note.ToString());
         }
 
         private void WriteSummary(bool completed)
@@ -621,6 +706,22 @@ namespace ARNavB9V2.Experiment
         }
 
         private bool PolicyActive() => adaptivePolicy != null && adaptivePolicy.IsActive;
+
+        /// <summary>World yaw of the AR camera (0 = campus North): where the phone looks in the space the route is drawn in.</summary>
+        private string CameraYaw()
+        {
+            Camera camera = outdoorPose != null ? outdoorPose.ArCamera : null;
+            return camera != null ? Format(Mathf.Repeat(camera.transform.eulerAngles.y, 360f)) : string.Empty;
+        }
+
+        /// <summary>Compass heading minus AR camera yaw: near 0 when the AR world is turned to North.</summary>
+        private string CameraCompassGap()
+        {
+            Camera camera = outdoorPose != null ? outdoorPose.ArCamera : null;
+            if (camera == null || locationProvider == null || !locationProvider.HasHeading)
+                return string.Empty;
+            return Format(Mathf.DeltaAngle(camera.transform.eulerAngles.y, locationProvider.HeadingDegrees));
+        }
 
         private string GetState()
         {

@@ -5,6 +5,7 @@
     "Unity.AI.Navigation",
     "Unity.InputSystem",
     "Unity.XR.ARFoundation",
+    "Unity.XR.ARSubsystems",
     "Unity.XR.CoreUtils"
   ],
   "includePlatforms": [],

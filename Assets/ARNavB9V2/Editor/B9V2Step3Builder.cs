@@ -47,7 +47,7 @@ namespace ARNavB9V2.Editor
             outdoor.RibbonRenderer.ConfigureGroundReference(foundation.ArCamera);
             outdoor.RibbonRenderer.ConfigureMinimapPresentation(3.2f, 3f);
             outdoor.LocationProvider.ConfigurePresentationSmoothing(0.35f, 0.9f, 6f);
-            outdoor.PoseController.ConfigurePositionSmoothing(0.75f, 8f);
+            outdoor.PoseController.ConfigurePositionSmoothing(2f, 1.5f);
             outdoor.RouteController.ConfigureRefreshSmoothing(0.18f, 0.3f);
             outdoor.MinimapController.ConfigureInteraction(22f, 105f, 0.22f);
 

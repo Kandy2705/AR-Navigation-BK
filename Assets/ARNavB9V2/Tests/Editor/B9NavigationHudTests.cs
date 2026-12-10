@@ -71,14 +71,26 @@ namespace ARNavB9V2.Tests
         }
 
         [Test]
-        public void BuildInterface_WithTheB9Definition_ListsItsRoomsAndSelectsRoom104()
+        public void BuildInterface_WithTheB9Definition_ListsItsRoomsWithNothingSelected()
         {
             Build(withBuilding: true);
 
             B9BuildingDefinition definition = AssetDatabase.LoadAssetAtPath<B9BuildingDefinition>(DefinitionPath);
             foreach (B9BuildingDefinition.RoomDefinition room in definition.Rooms)
                 CollectionAssert.Contains(hud.DestinationChoices, "[Trong] B9 · " + room.RoomId);
-            Assert.AreEqual(Room104, hud.SelectedDestination);
+            Assert.AreEqual(string.Empty, hud.SelectedDestination, "the app waits for the user to pick a destination");
+        }
+
+        [Test]
+        public void BuildInterface_WhenTheDefaultDestinationIsOn_SelectsRoom104()
+        {
+            var serialized = new SerializedObject(hud);
+            serialized.FindProperty("startDefaultDestination").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            Build(withBuilding: true);
+
+            Assert.AreEqual(Room104, hud.SelectedDestination, "the paper trials start on B9-104");
         }
 
         [Test]
@@ -111,6 +123,7 @@ namespace ARNavB9V2.Tests
         public void SelectDestination_WhenTheChoiceIsUnknownOrAlreadySelected_DoesNothing()
         {
             Build(withBuilding: true);
+            hud.SelectDestination(Room104);
             int changes = 0;
             hud.Changed += () => changes++;
 
