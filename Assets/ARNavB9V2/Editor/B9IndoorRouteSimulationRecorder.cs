@@ -25,7 +25,7 @@ namespace ARNavB9V2.Editor
         private const int Width = 720;
         private const int Height = 1560;
         private const int FramesPerSecond = 30;
-        private const float WalkSpeed = 1.1f;
+        private const float WalkSpeed = 0.8f;
         private const float EyeHeight = 1.45f;
         private const float LookAheadMeters = 3f;
         private const float PitchDownDegrees = 12f;
@@ -38,6 +38,22 @@ namespace ARNavB9V2.Editor
             var outdoorRoute = Object.FindFirstObjectByType<B9OutdoorRouteController>(FindObjectsInactive.Include);
             string room = outdoorRoute != null ? ReadString(outdoorRoute, "selectedRoomId") : string.Empty;
             Render(string.IsNullOrWhiteSpace(room) ? "B9-104" : room.Trim());
+        }
+
+        /// <summary>Batch entry: -executeMethod ...RenderFromCommandLine -room B9-104 (opens B9NavigationV2 first).</summary>
+        public static void RenderFromCommandLine()
+        {
+            string[] args = System.Environment.GetCommandLineArgs();
+            string room = "B9-104";
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (args[i] == "-room")
+                    room = args[i + 1];
+            }
+
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/ARNavB9V2/Scenes/B9NavigationV2.unity");
+            foreach (string each in room.Split(','))
+                Render(each.Trim());
         }
 
         public static void Render(string roomId)
@@ -75,16 +91,37 @@ namespace ARNavB9V2.Editor
                     throw new System.InvalidOperationException("The B9 NavMesh is not baked.");
 
                 var filter = new NavMeshQueryFilter { agentTypeID = surface.agentTypeID, areaMask = NavMesh.AllAreas };
-                if (!NavMesh.SamplePosition(entrance.position, out NavMeshHit startHit, 4f, filter)
-                    || !NavMesh.SamplePosition(room.transform.position, out NavMeshHit endHit, 4f, filter))
-                    throw new System.InvalidOperationException("The entrance or the room is off the B9 NavMesh.");
+                bool startOnMesh = NavMesh.SamplePosition(entrance.position, out NavMeshHit startHit, 2f, filter);
+                // Rooms without their own floor in the scan: walk to the closest NavMesh point on the room's level,
+                // not to the ground below it.
+                if (!TrySampleAtLevel(room.transform.position, 6f, filter, out NavMeshHit endHit))
+                    throw new System.InvalidOperationException($"Room {roomId} is off the B9 NavMesh.");
 
+                // The entrance may snap onto the outdoor campus mesh (or off any mesh), so pick the point closest
+                // to the entrance from which the room is reachable.
                 var path = new NavMeshPath();
-                if (!NavMesh.CalculatePath(startHit.position, endHit.position, filter, path)
-                    || path.status != NavMeshPathStatus.PathComplete)
-                    throw new System.InvalidOperationException($"No complete NavMesh path to {roomId}.");
+                List<Vector3> corners = null;
+                float best = float.MaxValue;
+                for (float dx = -10f; dx <= 10f; dx += 0.75f)
+                for (float dz = -10f; dz <= 10f; dz += 0.75f)
+                {
+                    Vector3 probe = new Vector3(entrance.position.x + dx, endHit.position.y, entrance.position.z + dz);
+                    float distance = Flat(probe - entrance.position).magnitude;
+                    if (distance >= best || !NavMesh.SamplePosition(probe, out NavMeshHit hit, 1.5f, filter))
+                        continue;
+                    if (NavMesh.CalculatePath(hit.position, endHit.position, filter, path)
+                        && path.status == NavMeshPathStatus.PathComplete && path.corners.Length >= 2)
+                    {
+                        best = distance;
+                        corners = new List<Vector3>(path.corners);
+                    }
+                }
 
-                var corners = new List<Vector3>(path.corners);
+                if (corners == null)
+                    throw new System.InvalidOperationException(
+                        $"No NavMesh path near the indoor entrance to {roomId} (entrance on mesh: {startOnMesh}).");
+
+                Debug.Log($"[Indoor simulation] route {corners.Count} corners from {corners[0]} to {corners[corners.Count - 1]}");
                 ribbonObject = Object.Instantiate(sceneRibbon.gameObject, sceneRibbon.transform.parent, false);
                 ribbonObject.transform.SetLocalPositionAndRotation(sceneRibbon.transform.localPosition, sceneRibbon.transform.localRotation);
                 ribbonObject.transform.localScale = sceneRibbon.transform.localScale;
@@ -135,6 +172,11 @@ namespace ARNavB9V2.Editor
                         ground + Vector3.up * (EyeHeight + bob),
                         Quaternion.LookRotation(smoothedLook, Vector3.up) * Quaternion.Euler(PitchDownDegrees, 0f, 0f));
 
+                    // As in the app, the ribbon is redrawn from the walker's current point to the room.
+                    if (length - travelled > 0.6f)
+                        ribbon.SetPath(Remaining(corners, travelled));
+                    else
+                        ribbon.ClearPath();
                     RenderOnce(camera, target);
                     RenderTexture previous = RenderTexture.active;
                     RenderTexture.active = target;
@@ -156,12 +198,14 @@ namespace ARNavB9V2.Editor
                 File.WriteAllText(Path.Combine(directory, "info.txt"),
                     $"room={roomId}\nlength_m={length:0.00}\nfps={FramesPerSecond}\nsize={Width}x{Height}\n");
                 Debug.Log($"[Indoor simulation] {total} frames for {roomId} ({length:0.0} m) in {directory}");
-                EditorUtility.RevealInFinder(directory);
+                if (!Application.isBatchMode)
+                    EditorUtility.RevealInFinder(directory);
             }
             catch (System.Exception exception)
             {
                 Debug.LogError("[Indoor simulation] " + exception.Message);
-                EditorUtility.DisplayDialog("Indoor simulation", exception.Message, "OK");
+                if (!Application.isBatchMode)
+                    EditorUtility.DisplayDialog("Indoor simulation", exception.Message, "OK");
             }
             finally
             {
@@ -223,6 +267,41 @@ namespace ARNavB9V2.Editor
             for (int i = 1; i < points.Count; i++)
                 length += Vector3.Distance(points[i - 1], points[i]);
             return length;
+        }
+
+        private static bool TrySampleAtLevel(Vector3 target, float radius, NavMeshQueryFilter filter, out NavMeshHit best)
+        {
+            best = default;
+            float bestDistance = float.MaxValue;
+            for (float dx = -radius; dx <= radius; dx += 0.5f)
+            for (float dz = -radius; dz <= radius; dz += 0.5f)
+            {
+                Vector3 probe = target + new Vector3(dx, 0f, dz);
+                if (!NavMesh.SamplePosition(probe, out NavMeshHit hit, 0.9f, filter))
+                    continue;
+                float distance = Flat(hit.position - target).magnitude;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = hit;
+                }
+            }
+
+            return bestDistance < float.MaxValue;
+        }
+
+        private static List<Vector3> Remaining(IReadOnlyList<Vector3> points, float distance)
+        {
+            var result = new List<Vector3> { PointAt(points, distance) };
+            float walked = 0f;
+            for (int i = 1; i < points.Count; i++)
+            {
+                walked += Vector3.Distance(points[i - 1], points[i]);
+                if (walked > distance + 0.05f)
+                    result.Add(points[i]);
+            }
+
+            return result;
         }
 
         private static Vector3 PointAt(IReadOnlyList<Vector3> points, float distance)
