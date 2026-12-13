@@ -99,7 +99,7 @@ namespace Game.Foundation.UI.EditorTools
             Button research = AddIconButton(card, "ResearchButton", Icon(UiCanvasIconGenerator.Flask),
                 new Vector2(1f, 1f), new Vector2(-4f, -4f), new Vector2(40f, 40f), new Vector2(18f, 18f), UiTheme.TextSecondary);
 
-            Button retry = AddIconPill(content, "RetryButton", Icon(UiCanvasIconGenerator.Refresh), "Quét lại VPS", UiTheme.Accent,
+            Button retry = AddIconPill(content, "RetryButton", Icon(UiCanvasIconGenerator.Refresh), "Quét VPS", UiTheme.Accent,
                 TopLeft, new Vector2(SideMargin, -(ShellTop + CardHeight + 12f)), new Vector2(170f, 36f), 13f);
             retry.gameObject.SetActive(false);
 

@@ -267,7 +267,7 @@ namespace Game.Foundation.UI.EditorTools
                 B9NavigationHudState s = model.State;
                 s.Status = "Quét VPS chưa thành công";
                 s.Detail = "Hãy hướng camera quanh sảnh rồi quét lại";
-                s.Summary = "Giữ nguyên đích B9-104 · nhấn Quét lại VPS";
+                s.Summary = "Giữ nguyên đích B9-104 · nhấn Quét VPS";
                 s.StartVisible = false;
                 s.RetryVisible = true;
                 return model;

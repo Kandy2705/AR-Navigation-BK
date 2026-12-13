@@ -37,6 +37,8 @@ namespace ARNavB9V2.Reliability
         [SerializeField, Min(0f)] private float pdrRetreatOutsideSeconds = 3f;
         [Tooltip("MultiSet starts scanning after this long in the entry even if PDR has not reached the inner volume (PDR drifts; the walkway beside the building is outside it).")]
         [SerializeField, Min(1f)] private float scanWithoutInnerVolumeSeconds = 6f;
+        [Tooltip("\"Quét VPS\" shows once the outdoor route to a B9/B10 room is this close to the entrance (or has arrived).")]
+        [SerializeField, Min(1f)] private float manualScanMaximumDistanceMeters = 40f;
         [SerializeField, Min(0.5f)] private float pdrFallbackArrivalDistanceMeters = 1.8f;
         [SerializeField, Min(1f)] private float forcedApproximateLocalizationSeconds = 30f;
         [SerializeField, Min(1f)] private float approximatePoseSampleRadiusMeters = 12f;
@@ -524,12 +526,81 @@ namespace ARNavB9V2.Reliability
 
         private void EvaluateOutdoorEntry()
         {
+            if (!TryPrepareEntry(out Vector3 campusPoint))
+                return;
+
+            // Arriving at the entrance counts as entering: the entrance point can sit just outside the outer volume,
+            // and GPS beside the building barely updates, so waiting for it to cross the volume may never end.
+            bool arrived = outdoor.RouteController.HasArrivedAtDestination;
+            if (!arrived && !ContainsOuterCampusPoint(campusPoint))
+                return;
+            if (!arrived
+                && activeBuildingId == "B10"
+                && outdoor.RouteController.ActiveB10Entrance != null
+                && Vector3.Distance(
+                    campusPoint,
+                    outdoor.RouteController.ActiveB10Entrance.position) > 10f)
+                return;
+            if (!SelectEntryBuilding())
+                return;
+
+            BeginEntry(
+                campusPoint,
+                arrived
+                    ? $"arrived at the {activeBuildingId} entrance; GPS correction frozen"
+                    : $"entered outer {activeBuildingId} volume; GPS correction frozen");
+        }
+
+        /// <summary>
+        /// True while the user can start the MultiSet scan by hand ("Quét VPS"): a B9 or B10 room is selected and the
+        /// app is still on GPS near the building, or walking in with PDR.
+        /// </summary>
+        public bool CanStartVpsScanNow
+        {
+            get
+            {
+                if (State == B9NavigationState.EnteringWithPdr)
+                    return vpsTransition != null;
+                return State == B9NavigationState.OutdoorGps
+                       && vpsTransition != null
+                       && outdoor != null
+                       && outdoor.RouteController != null
+                       && (outdoor.RouteController.IsIndoorB9Destination
+                           || outdoor.RouteController.IsIndoorB10Destination)
+                       && (outdoor.RouteController.HasArrivedAtDestination
+                           || outdoor.RouteController.RemainingDistanceMeters <= manualScanMaximumDistanceMeters);
+            }
+        }
+
+        /// <summary>"Quét VPS": starts the MultiSet scan now, from GPS (entry starts here) or from the PDR entry.</summary>
+        public bool StartVpsScanNow()
+        {
+            if (!CanStartVpsScanNow)
+                return false;
+
+            if (State == B9NavigationState.OutdoorGps)
+            {
+                if (!TryPrepareEntry(out Vector3 campusPoint) || !SelectEntryBuilding())
+                    return false;
+                BeginEntry(campusPoint, $"scan requested near {activeBuildingId}; GPS correction frozen");
+            }
+
+            ChangeState(
+                B9NavigationState.VpsScanning,
+                $"scan requested at {activeBuildingId}; start MultiSet localization");
+            vpsTransition.BeginAutomaticLocalization();
+            return true;
+        }
+
+        private bool TryPrepareEntry(out Vector3 campusPoint)
+        {
+            campusPoint = Vector3.zero;
             if (outdoor == null || outdoor.LocationProvider == null
                 || !outdoor.LocationProvider.HasReliableFix
                 || outdoor.RouteController == null
                 || !outdoor.RouteController.IsIndoorB9Destination
                    && !outdoor.RouteController.IsIndoorB10Destination)
-                return;
+                return false;
 
             bool enteringB10 = outdoor.RouteController.IsIndoorB10Destination;
             activeBuildingId = enteringB10 ? "B10" : "B9";
@@ -537,30 +608,27 @@ namespace ARNavB9V2.Reliability
             {
                 if (b10Building == null
                     || !b10Building.ValidateRuntimeConfiguration(out _))
-                    return;
+                    return false;
             }
             else if (geometry == null)
             {
                 geometry = foundation != null ? foundation.HandoverGeometry : null;
                 if (geometry == null)
-                    return;
+                    return false;
             }
 
-            Vector3 campusPoint = outdoor.LocationProvider.CampusPosition;
-            if (!ContainsOuterCampusPoint(campusPoint))
-                return;
-            if (enteringB10
-                && outdoor.RouteController.ActiveB10Entrance != null
-                && Vector3.Distance(
-                    campusPoint,
-                    outdoor.RouteController.ActiveB10Entrance.position) > 10f)
-                return;
+            campusPoint = outdoor.LocationProvider.CampusPosition;
+            return true;
+        }
 
-            if (vpsTransition != null
-                && !vpsTransition.SelectBuildingForRoom(
-                    outdoor.RouteController.SelectedRoomId))
-                return;
+        private bool SelectEntryBuilding()
+        {
+            return vpsTransition == null
+                   || vpsTransition.SelectBuildingForRoom(outdoor.RouteController.SelectedRoomId);
+        }
 
+        private void BeginEntry(Vector3 campusPoint, string reason)
+        {
             forcedApproximateLocalizationUsed = false;
             transitionPdr.BeginTracking(campusPoint);
             enteredPdrAt = Time.unscaledTime;
@@ -569,9 +637,7 @@ namespace ARNavB9V2.Reliability
             outdoor.PoseController.enabled = false;
             outdoor.RouteController.enabled = false;
             ActiveSource = B9PoseSource.Pdr;
-            ChangeState(
-                B9NavigationState.EnteringWithPdr,
-                $"entered outer {activeBuildingId} volume; GPS correction frozen");
+            ChangeState(B9NavigationState.EnteringWithPdr, reason);
             UpdatePdrPresentation(force: true);
         }
 

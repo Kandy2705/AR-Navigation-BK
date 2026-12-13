@@ -211,9 +211,14 @@ namespace ARNavB9V2.UI
             NotifyChanged();
         }
 
+        /// <summary>"Quét VPS": retries a failed scan, or starts the scan now when the app has not started one yet.</summary>
         public void RetryVps()
         {
-            vpsTransition?.RetryLocalization();
+            if (vpsTransition != null && vpsTransition.RetryAvailable)
+                vpsTransition.RetryLocalization();
+            else
+                reliabilityController?.StartVpsScanNow();
+            RefreshStatus();
             NotifyChanged();
         }
 
@@ -402,6 +407,7 @@ namespace ARNavB9V2.UI
                 state.Status = GetRouteMessage(routeController);
                 state.Detail = $"GPS ±{locationProvider.HorizontalAccuracyMeters:0} m · "
                                + $"còn {routeController.RemainingDistanceMeters:0} m";
+                state.RetryVisible = reliabilityController != null && reliabilityController.CanStartVpsScanNow;
                 if (routeController.IsIndoorB9Destination)
                 {
                     state.Summary = routeController.HasArrivedAtEntrance
@@ -421,7 +427,9 @@ namespace ARNavB9V2.UI
         private void RefreshTransitionPdrStatus()
         {
             bool failed = reliabilityController.State == B9NavigationState.VpsFailed;
-            state.RetryVisible = failed && vpsTransition != null && vpsTransition.RetryAvailable;
+            state.RetryVisible = failed
+                ? vpsTransition != null && vpsTransition.RetryAvailable
+                : reliabilityController.CanStartVpsScanNow;
             state.StartVisible = false;
 
             string roomId = routeController != null
@@ -441,7 +449,7 @@ namespace ARNavB9V2.UI
             string activeBuilding = GetActiveBuildingLabel();
             state.Status = $"Đang đi vào vùng quét {activeBuilding}";
             state.Detail = $"PDR · {reliabilityController.TransitionRemainingDistanceMeters:0.0} m tới {roomId}";
-            state.Summary = "Đi theo đường liền mạch · VPS chỉ bật khi vào đúng vùng scan";
+            state.Summary = "Hướng camera vào trong tòa · bấm Quét VPS nếu chưa tự quét";
         }
 
         private void RefreshPdrFallbackArrivalStatus()
@@ -521,7 +529,7 @@ namespace ARNavB9V2.UI
                     state.Detail = string.IsNullOrWhiteSpace(vpsTransition.FailureReason)
                         ? "Hãy hướng camera quanh sảnh rồi quét lại"
                         : vpsTransition.FailureReason;
-                    state.Summary = $"Giữ nguyên đích {roomId} · nhấn Quét lại VPS";
+                    state.Summary = $"Giữ nguyên đích {roomId} · nhấn Quét VPS";
                     break;
             }
         }
