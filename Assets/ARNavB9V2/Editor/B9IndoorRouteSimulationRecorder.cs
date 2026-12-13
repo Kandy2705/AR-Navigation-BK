@@ -31,6 +31,7 @@ namespace ARNavB9V2.Editor
         private const float PitchDownDegrees = 12f;
         private const float StartHoldSeconds = 1.5f;
         private const float EndHoldSeconds = 2f;
+        private const int MinimapSize = 512;
 
         [MenuItem("Tools/ARNav/Render Indoor Route Simulation (B9 entrance -> room)")]
         public static void RenderSelectedRoom()
@@ -79,6 +80,10 @@ namespace ARNavB9V2.Editor
             bool modelWasActive = foundation.ModelRoot.gameObject.activeSelf;
             bool surfaceWasActive = foundation.NavMeshSurface.gameObject.activeSelf;
             GameObject cameraObject = null;
+            GameObject minimapObject = null;
+            RenderTexture minimapTarget = null;
+            Texture2D minimapReadback = null;
+            var markers = new List<(Transform marker, Vector3 position, Quaternion rotation, bool active)>();
             GameObject ribbonObject = null;
             RenderTexture target = null;
             Texture2D readback = null;
@@ -146,6 +151,38 @@ namespace ARNavB9V2.Editor
                 camera.targetTexture = target;
                 readback = new Texture2D(Width, Height, TextureFormat.RGB24, false);
 
+                // The minimap as the app draws it: north-up, 11 m half-size, map layer + minimap ribbon + markers.
+                Bounds modelBounds = ModelBounds(foundation.ModelRoot);
+                float markerHeight = modelBounds.max.y + 2f;
+                int mapLayer = LayerMask.NameToLayer("MapPlane");
+                minimapObject = new GameObject("Indoor Simulation Minimap Camera") { hideFlags = HideFlags.DontSave };
+                var minimap = minimapObject.AddComponent<Camera>();
+                minimap.orthographic = true;
+                minimap.orthographicSize = 11f;
+                minimap.clearFlags = CameraClearFlags.SolidColor;
+                minimap.backgroundColor = new Color(0.035f, 0.055f, 0.08f, 1f);
+                minimap.nearClipPlane = 0.01f;
+                minimap.farClipPlane = 45f + modelBounds.size.y + 30f;
+                minimap.cullingMask = (mapLayer >= 0 ? 1 << mapLayer : 0) | (minimapOnly >= 0 ? 1 << minimapOnly : 0);
+                minimap.enabled = false;
+                minimapTarget = new RenderTexture(MinimapSize, MinimapSize, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+                minimap.targetTexture = minimapTarget;
+                minimapReadback = new Texture2D(MinimapSize, MinimapSize, TextureFormat.RGB24, false);
+                var minimapController = Object.FindFirstObjectByType<B9IndoorMinimapController>(FindObjectsInactive.Include);
+                Transform userMarker = minimapController != null ? ReadObject(minimapController, "userMarker") as Transform : null;
+                Transform destinationMarker = minimapController != null ? ReadObject(minimapController, "destinationMarker") as Transform : null;
+                foreach (Transform marker in new[] { userMarker, destinationMarker })
+                {
+                    if (marker != null)
+                    {
+                        markers.Add((marker, marker.position, marker.rotation, marker.gameObject.activeSelf));
+                        marker.gameObject.SetActive(true);
+                    }
+                }
+
+                if (destinationMarker != null)
+                    destinationMarker.position = new Vector3(corners[corners.Count - 1].x, markerHeight, corners[corners.Count - 1].z);
+
                 string directory = Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, "Recordings", "IndoorSim_" + roomId);
                 if (Directory.Exists(directory))
                     Directory.Delete(directory, true);
@@ -178,6 +215,20 @@ namespace ARNavB9V2.Editor
                     else
                         ribbon.ClearPath();
                     RenderOnce(camera, target);
+                    if (userMarker != null)
+                    {
+                        userMarker.position = new Vector3(ground.x, markerHeight, ground.z);
+                        userMarker.rotation = Quaternion.Euler(0f, Quaternion.LookRotation(smoothedLook).eulerAngles.y, 0f);
+                    }
+
+                    minimapObject.transform.SetPositionAndRotation(
+                        new Vector3(ground.x, markerHeight + 45f, ground.z), Quaternion.Euler(90f, 0f, 0f));
+                    RenderOnce(minimap, minimapTarget);
+                    RenderTexture.active = minimapTarget;
+                    minimapReadback.ReadPixels(new Rect(0, 0, MinimapSize, MinimapSize), 0, 0);
+                    minimapReadback.Apply(false);
+                    RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(directory, $"minimap_{frame:00000}.jpg"), minimapReadback.EncodeToJPG(92));
                     RenderTexture previous = RenderTexture.active;
                     RenderTexture.active = target;
                     readback.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
@@ -212,6 +263,17 @@ namespace ARNavB9V2.Editor
                 EditorUtility.ClearProgressBar();
                 if (cameraObject != null)
                     Object.DestroyImmediate(cameraObject);
+                if (minimapObject != null)
+                    Object.DestroyImmediate(minimapObject);
+                if (minimapTarget != null)
+                    Object.DestroyImmediate(minimapTarget);
+                if (minimapReadback != null)
+                    Object.DestroyImmediate(minimapReadback);
+                foreach ((Transform marker, Vector3 position, Quaternion rotation, bool active) in markers)
+                {
+                    marker.SetPositionAndRotation(position, rotation);
+                    marker.gameObject.SetActive(active);
+                }
                 if (ribbonObject != null)
                     Object.DestroyImmediate(ribbonObject);
                 if (target != null)
@@ -267,6 +329,17 @@ namespace ARNavB9V2.Editor
             for (int i = 1; i < points.Count; i++)
                 length += Vector3.Distance(points[i - 1], points[i]);
             return length;
+        }
+
+        private static Bounds ModelBounds(Transform modelRoot)
+        {
+            Renderer[] renderers = modelRoot.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0)
+                return new Bounds(modelRoot.position, Vector3.one * 20f);
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+                bounds.Encapsulate(renderers[i].bounds);
+            return bounds;
         }
 
         private static bool TrySampleAtLevel(Vector3 target, float radius, NavMeshQueryFilter filter, out NavMeshHit best)
