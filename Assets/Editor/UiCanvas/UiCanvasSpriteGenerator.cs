@@ -91,6 +91,11 @@ namespace Game.Foundation.UI.EditorTools
 
         private static void WritePng(string path, int size, Func<float, float, float> alphaAt)
         {
+            if (UiCanvasPaths.IsFigmaArt(Path.GetFileName(path)))
+            {
+                return; // Exported from the Figma design; never redraw over it.
+            }
+
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
             var pixels = new Color32[size * size];
             for (int y = 0; y < size; y++)

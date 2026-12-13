@@ -30,6 +30,9 @@ namespace Game.Features.Home
         /// <summary>The AR page's "Xóa chỉ đường" was tapped: the navigation scene stops guiding.</summary>
         public static event Action ClearRouteRequested;
 
+        /// <summary>The AR page's scan button was tapped: the navigation scene localizes again with VPS.</summary>
+        public static event Action RescanRequested;
+
         public static void AttachShell()
         {
             if (ShellAttached)
@@ -81,6 +84,11 @@ namespace Game.Features.Home
             ClearRouteRequested?.Invoke();
         }
 
+        public static void RequestRescan()
+        {
+            RescanRequested?.Invoke();
+        }
+
         /// <summary>Forgets the state and every listener (tests, and entering Play mode without a domain reload).</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         public static void Reset()
@@ -91,6 +99,7 @@ namespace Game.Features.Home
             VisibilityChanged = null;
             DestinationChanged = null;
             ClearRouteRequested = null;
+            RescanRequested = null;
         }
     }
 }

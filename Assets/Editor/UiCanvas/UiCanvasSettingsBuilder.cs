@@ -26,7 +26,10 @@ namespace Game.Foundation.UI.EditorTools
         private const float ButtonBottomMargin = 32f;
         private const float FormCardTop = 274f;
         private const float ProfileRowHeight = 57f;
-        private const float ProfileCardTop = 415.5f;
+        // The profile screen has no heading under its title bar (unlike Figma's "Thông" block), so the picture sits
+        // right under the title and the fields follow it.
+        private const float ProfileAvatarTop = 140f;
+        private const float ProfileCardTop = 285.5f;
         private static readonly Color Hairline = new Color(0.125f, 0.125f, 0.125f, 1f);
 
         [MenuItem("Tools/UI Canvas/Build Settings Screens")]
@@ -111,12 +114,12 @@ namespace Game.Foundation.UI.EditorTools
             content.gameObject.AddComponent<UiSafeArea>();
 
             // The form scrolls above the two buttons, so short screens never hide a field behind them.
-            RectTransform form = AddScrollArea(content, "Form", 152f, 680f);
+            RectTransform form = AddScrollArea(content, "Form", 152f, 550f);
             Button back = AddTitleBar(form, "Thông tin cá nhân");
             // "Lưu" sits at the end of the title row; it is grey until a field changes.
             Button save = AddLinkButton(form, "SaveButton", "Lưu", "SemiBold", 16f, UiTheme.TextSecondary,
                 new Vector2(1f, 1f), new Vector2(-12f, -(TitleCenterY - 20f)), new Vector2(64f, 40f));
-            RectTransform avatar = AddAvatar(form, 270f);
+            RectTransform avatar = AddAvatar(form, ProfileAvatarTop);
             Button avatarButton = MakeAvatarPickable(avatar, out RawImage photo);
 
             RectTransform card = AddInputCard(form, "Card", ProfileCardTop, 4, ProfileRowHeight);
@@ -158,7 +161,7 @@ namespace Game.Foundation.UI.EditorTools
         /// The whole tile becomes the tap target; the photo sits in a rounded mask under the pen badge (the badge
         /// pokes out of the tile, so it must not be masked).
         /// </summary>
-        private static Button MakeAvatarPickable(RectTransform tile, out RawImage photo)
+        internal static Button MakeAvatarPickable(RectTransform tile, out RawImage photo)
         {
             Image tileImage = tile.GetComponent<Image>();
             tileImage.raycastTarget = true;
@@ -294,7 +297,7 @@ namespace Game.Foundation.UI.EditorTools
                 new Vector2(1f, 1f), new Vector2(-SideMargin, -278f), new Vector2(180f, 24f));
             AddHairline(content, "PhoneLine", 318f);
 
-            AddContactIcon(content, "EmailIcon", UiCanvasPaths.MailIconFile, 346f);
+            AddContactIcon(content, "EmailIcon", UiCanvasPaths.ContactMailFile, 346f);
             AddText(content, "EmailTitle", "Email", "Regular", 14f, UiTheme.TextTitle, TextAlignmentOptions.MidlineLeft,
                 TopLeft, new Vector2(56f, -334f), new Vector2(100f, 24f));
             TextMeshProUGUI email = AddText(content, "EmailValue", ContactInfo.Email, "SemiBold", 14f, Color.white, TextAlignmentOptions.MidlineRight,
@@ -304,12 +307,37 @@ namespace Game.Foundation.UI.EditorTools
             Button send = AddPillButton(content, "SendEmailButton", "Gửi Email", UiTheme.Primary,
                 TopCenter, new Vector2(0f, -398f), ContentWidth);
 
+            // Each row is tappable: the address opens a map, the phone the dialer, the email the mail app. The rows sit
+            // above the texts so they get the taps.
+            Button addressRow = AddContactRow(content, "AddressRow", 197f, 261f);
+            Button phoneRow = AddContactRow(content, "PhoneRow", 261f, 318f);
+            Button emailRow = AddContactRow(content, "EmailRow", 318f, 374f);
+
             SetReference(page, "backButton", back);
             SetReference(page, "addressLabel", address);
             SetReference(page, "phoneLabel", phone);
             SetReference(page, "emailLabel", email);
             SetReference(page, "sendEmailButton", send);
+            SetReference(page, "addressButton", addressRow);
+            SetReference(page, "phoneButton", phoneRow);
+            SetReference(page, "emailButton", emailRow);
             Save(page.gameObject, ContactName);
+        }
+
+        /// <summary>Invisible full-width button over one contact row (from <paramref name="top"/> to <paramref name="bottom"/>).</summary>
+        private static Button AddContactRow(Transform parent, string name, float top, float bottom)
+        {
+            RectTransform row = NewRect(parent, name, TopLeft, new Vector2(0f, -top), new Vector2(UiTheme.ReferenceResolution.x, bottom - top));
+            row.anchorMin = new Vector2(0f, 1f);
+            row.anchorMax = new Vector2(1f, 1f);
+            row.offsetMin = new Vector2(0f, -bottom);
+            row.offsetMax = new Vector2(0f, -top);
+            Image hit = AddImage(row, null, Color.clear);
+            hit.raycastTarget = true;
+            var button = row.gameObject.AddComponent<Button>();
+            button.targetGraphic = hit;
+            button.transition = Selectable.Transition.None;
+            return button;
         }
 
         // ---------------------------------------------------------------- pieces

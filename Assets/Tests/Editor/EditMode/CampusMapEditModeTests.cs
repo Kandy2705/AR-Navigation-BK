@@ -31,6 +31,26 @@ namespace TestAR.Tests.Editor.EditMode
             + "{\"id\":\"lib-id\",\"name\":\"Thư viện\",\"content\":null,\"latitude\":null,\"longitude\":null,\"floors\":[]}"
             + "],\"generatedAt\":\"2026-12-01T08:00:00Z\"},\"errorCode\":null}";
 
+        // Shape with campuses (each with its own ENU origin) and buildings with gates; nulls where the admin left blanks.
+        private const string CampusShapedResponse =
+            "{\"success\":true,\"data\":{"
+            + "\"campuses\":["
+            + "{\"id\":\"cs1\",\"name\":\"Cơ sở Lý Thường Kiệt\",\"address\":\"268 Lý Thường Kiệt\",\"originLatitude\":10.7734854,"
+            + "\"originLongitude\":106.6590233,\"originAltitude\":null,\"radiusMeters\":600,\"buildingCount\":2},"
+            + "{\"id\":\"cs2\",\"name\":\"Cơ sở Dĩ An\",\"address\":null,\"originLatitude\":10.8802,\"originLongitude\":106.8053,"
+            + "\"originAltitude\":12.5,\"radiusMeters\":null,\"buildingCount\":1},"
+            + "{\"id\":\"cs3\",\"name\":\"Chưa định vị\",\"originLatitude\":null,\"originLongitude\":null}"
+            + "],\"buildings\":["
+            + "{\"id\":\"a4-id\",\"name\":\"Tòa A4\",\"content\":null,\"campusId\":\"cs1\",\"latitude\":10.7743,\"longitude\":106.6609,"
+            + "\"entrances\":["
+            + "{\"id\":\"g2\",\"buildingId\":\"a4-id\",\"name\":\"Cổng 2\",\"latitude\":10.7742,\"longitude\":106.6609,\"isPrimary\":false,\"sortOrder\":2},"
+            + "{\"id\":\"g1\",\"buildingId\":\"a4-id\",\"name\":\"Cổng chính\",\"latitude\":10.7743,\"longitude\":106.6608,\"isPrimary\":true,\"sortOrder\":1},"
+            + "{\"id\":\"g3\",\"buildingId\":\"a4-id\",\"name\":\"Cổng phụ\",\"latitude\":null,\"longitude\":null,\"isPrimary\":null,\"sortOrder\":null}"
+            + "],\"floors\":[]},"
+            + "{\"id\":\"h1-id\",\"name\":\"Tòa H1\",\"content\":\"\",\"campusId\":\"cs2\",\"latitude\":10.7740,\"longitude\":106.6600,\"entrances\":[],\"floors\":[]},"
+            + "{\"id\":\"c5-id\",\"name\":\"Tòa C5\",\"content\":null,\"campusId\":null,\"latitude\":10.7743,\"longitude\":106.660949,\"floors\":[]}"
+            + "]},\"errorCode\":null}";
+
         private static IReadOnlyList<B9CampusDestinationCatalog.Destination> Authored()
         {
             var catalog = AssetDatabase.LoadAssetAtPath<B9CampusDestinationCatalog>(CatalogPath);
@@ -75,6 +95,95 @@ namespace TestAR.Tests.Editor.EditMode
             finally
             {
                 CampusPlaceInfo.Reset();
+            }
+        }
+
+        [Test]
+        public void ParseMap_OldResponse_HasNoCampusesNorEntrances()
+        {
+            B9RemoteCampusMap map = CampusMapResponseParser.ParseMap(LiveShapedResponse);
+
+            Assert.IsNotNull(map);
+            Assert.AreEqual(0, map.Campuses.Count);
+            Assert.AreEqual(4, map.Places.Count);
+            Assert.IsTrue(map.Places.All(p => string.IsNullOrEmpty(p.CampusId)));
+            Assert.IsTrue(map.Places.All(p => p.Entrances.Count == 0));
+            Assert.AreEqual(10.771881, map.Places[0].Latitude.Value, 1e-9);
+        }
+
+        [Test]
+        public void ParseMap_ReadsCampusesBuildingCampusesAndEntrances()
+        {
+            B9RemoteCampusMap map = CampusMapResponseParser.ParseMap(CampusShapedResponse);
+
+            Assert.IsNotNull(map);
+            CollectionAssert.AreEqual(new[] { "cs1", "cs2" }, map.Campuses.Select(c => c.Id).ToArray(),
+                "a campus without an origin cannot be matched and is left out");
+            B9RemoteCampus main = map.Campuses[0];
+            Assert.AreEqual("Cơ sở Lý Thường Kiệt", main.Name);
+            Assert.AreEqual("268 Lý Thường Kiệt", main.Address);
+            Assert.AreEqual(10.7734854, main.OriginLatitude, 1e-9);
+            Assert.AreEqual(106.6590233, main.OriginLongitude, 1e-9);
+            Assert.AreEqual(0d, main.OriginAltitude, "null altitude reads as 0");
+            Assert.AreEqual(600d, main.RadiusMeters);
+            Assert.AreEqual(2, main.BuildingCount);
+            Assert.AreEqual(12.5d, map.Campuses[1].OriginAltitude, 1e-9);
+            Assert.AreEqual(0d, map.Campuses[1].RadiusMeters);
+
+            CollectionAssert.AreEqual(new[] { "Tòa A4", "Tòa H1", "Tòa C5" }, map.Places.Select(p => p.Name).ToArray());
+            B9RemoteCampusPlace a4 = map.Places[0];
+            Assert.AreEqual("cs1", a4.CampusId);
+            Assert.AreEqual(3, a4.Entrances.Count);
+            Assert.AreEqual("Cổng 2", a4.Entrances[0].Name);
+            Assert.AreEqual(10.7742, a4.Entrances[0].Latitude.Value, 1e-9);
+            Assert.AreEqual(2, a4.Entrances[0].SortOrder);
+            Assert.IsTrue(a4.Entrances[1].IsPrimary);
+            Assert.IsFalse(a4.Entrances[2].Latitude.HasValue, "a gate without coordinates stays unlocated");
+            Assert.IsFalse(a4.Entrances[2].IsPrimary);
+            Assert.AreEqual("cs2", map.Places[1].CampusId);
+            Assert.AreEqual(0, map.Places[1].Entrances.Count);
+            Assert.IsTrue(string.IsNullOrEmpty(map.Places[2].CampusId));
+
+            Assert.AreEqual(3, CampusMapResponseParser.Parse(CampusShapedResponse).Count, "Parse still gives the buildings");
+        }
+
+        [Test]
+        public void Sync_AddsOnlyTheMapCampusAndGivesGatesTheirOwnPoints()
+        {
+            var catalog = AssetDatabase.LoadAssetAtPath<B9CampusDestinationCatalog>(CatalogPath);
+            var map = AssetDatabase.LoadAssetAtPath<B9OutdoorMapDefinition>(OutdoorMapPath);
+            Assert.IsNotNull(map, OutdoorMapPath);
+
+            var host = new GameObject("Route");
+            try
+            {
+                var route = host.AddComponent<B9OutdoorRouteController>();
+                route.Configure(null, map, null, null, null, null, string.Empty);
+                route.ConfigureCampusDestinations(catalog, new List<B9OutdoorDestinationAnchor>());
+                B9RemoteCampusMap campusMap = CampusMapResponseParser.ParseMap(CampusShapedResponse);
+
+                B9CampusDestinationMerger.Result result =
+                    B9CampusDestinationSync.Apply(route, null, campusMap.Places, campusMap.Campuses);
+
+                CollectionAssert.AreEqual(new[] { "Tòa A4", "Tòa C5" }, result.Added.Select(d => d.DisplayName).ToArray(),
+                    "Tòa H1 belongs to the other campus; Tòa C5 has no campus and lies on this one");
+                Assert.AreEqual(1, result.OtherCampus);
+                Assert.AreEqual(1, result.OffCampus);
+
+                B9OutdoorDestinationAnchor a4 = host.GetComponentsInChildren<B9OutdoorDestinationAnchor>()
+                    .Single(a => a.DestinationId == "CM-a4-id");
+                CollectionAssert.AreEqual(new[] { "Cổng chính", "Cổng 2" }, a4.TargetPoints.Select(t => t.Name).ToArray());
+                Vector3 gate2 = map.GpsToCampus(10.7742, 106.6609);
+                Assert.AreEqual(gate2.x, a4.TargetPoints[1].Point.position.x, 20f);
+                Assert.AreEqual(gate2.z, a4.TargetPoints[1].Point.position.z, 20f);
+
+                Assert.IsTrue(route.SetOutdoorDestination("CM-a4-id"));
+                Assert.AreEqual("Cổng chính", route.SelectedTargetName, "the primary gate until there is a GPS fix");
+                Assert.AreEqual("Tòa A4 · Cổng chính", route.SelectedDestinationName);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
             }
         }
 

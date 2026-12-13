@@ -201,7 +201,7 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
---- !u!1 &3310504772912118943
+--- !u!1 &3176812151065196350
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -209,9 +209,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 5376001177560599287}
-  - component: {fileID: 6014046879856782515}
-  - component: {fileID: 1244831864545813585}
+  - component: {fileID: 5798760056439934268}
+  - component: {fileID: 5455330925466202013}
+  - component: {fileID: 2509164939598465852}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -219,13 +219,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!224 &5376001177560599287
+--- !u!224 &5798760056439934268
 RectTransform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3310504772912118943}
+  m_GameObject: {fileID: 3176812151065196350}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
@@ -238,21 +238,21 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!222 &6014046879856782515
+--- !u!222 &5455330925466202013
 CanvasRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3310504772912118943}
+  m_GameObject: {fileID: 3176812151065196350}
   m_CullTransparentMesh: 1
---- !u!114 &1244831864545813585
+--- !u!114 &2509164939598465852
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3310504772912118943}
+  m_GameObject: {fileID: 3176812151065196350}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}
@@ -838,7 +838,7 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 5376001177560599287}
+  - {fileID: 5798760056439934268}
   m_Father: {fileID: 6904314285965685718}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0}
@@ -981,7 +981,7 @@ MonoBehaviour:
   titleLabel: {fileID: 8405175859208777585}
   messageLabel: {fileID: 8242965954171194720}
   confirmButton: {fileID: 9111749380995765830}
-  confirmLabel: {fileID: 1244831864545813585}
+  confirmLabel: {fileID: 2509164939598465852}
   cancelButton: {fileID: 6662195509920339388}
   cancelLabel: {fileID: 4912218540775800534}
   backdropButton: {fileID: 4543583780360650839}

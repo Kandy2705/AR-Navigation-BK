@@ -31,6 +31,12 @@ namespace ARNavB9V2.Outdoor
         /// <summary>Same search radius the editor builder uses to put authored anchors on the NavMesh.</summary>
         private const float RuntimeAnchorSnapMeters = 18f;
 
+        /// <summary>
+        /// A re-route switches to another gate of the destination only when that gate is at least this much nearer,
+        /// so two gates at about the same distance do not make the route flip back and forth.
+        /// </summary>
+        public const float TargetSwitchMarginMeters = 5f;
+
         private B9CampusDestinationCatalog authoredCampusDestinations;
         [SerializeField] private List<B9OutdoorDestinationAnchor> destinationAnchors =
             new List<B9OutdoorDestinationAnchor>();
@@ -74,6 +80,8 @@ namespace ARNavB9V2.Outdoor
         private Transform activeB10Entrance;
         private double activeB10EntranceLatitude;
         private double activeB10EntranceLongitude;
+        private int activeTargetIndex = -1;
+        private bool targetChosenWithFix;
 
         public RouteState State { get; private set; } = RouteState.NoDestination;
         public B9RouteRibbonRenderer RibbonRenderer => ribbonRenderer;
@@ -86,13 +94,26 @@ namespace ARNavB9V2.Outdoor
         public string SelectedRoomId => selectedRoomId;
         public string SelectedDestinationId => selectedDestinationId;
         public string SelectedDestinationName => activeDestinationAnchor != null
-            ? activeDestinationAnchor.DisplayName
+            ? string.IsNullOrWhiteSpace(SelectedTargetName)
+                ? activeDestinationAnchor.DisplayName
+                : $"{activeDestinationAnchor.DisplayName} · {SelectedTargetName}"
             : activeB10Entrance != null
                 ? IsIndoorB10Destination
                     ? $"Tòa B10 · {selectedRoomId}"
                     : activeB10Entrance.name
             : IsIndoorB9Destination ? "Tòa B9" : selectedDestinationId;
         public bool HasDestination => !string.IsNullOrWhiteSpace(selectedDestinationId);
+
+        /// <summary>
+        /// Name of the gate chosen among the destination's several points (e.g. "Cổng 2"); empty for a destination
+        /// with a single point.
+        /// </summary>
+        public string SelectedTargetName => ActiveTarget != null && ActiveTarget.Name != null
+            ? ActiveTarget.Name.Trim()
+            : string.Empty;
+
+        /// <summary>Index of the chosen point among the active destination's gates; -1 for a single-point destination.</summary>
+        public int ActiveTargetIndex => ActiveTarget != null ? activeTargetIndex : -1;
         public bool IsIndoorB9Destination => string.Equals(
                                                  selectedDestinationId,
                                                  "B9",
@@ -180,10 +201,7 @@ namespace ARNavB9V2.Outdoor
 
                 var anchorObject = new GameObject(destination.Id + " Outdoor Destination (campus map)");
                 anchorObject.transform.SetParent(transform, false);
-                Vector3 campusPosition = outdoorMap.GpsToCampus(destination.Latitude, destination.Longitude);
-                if (NavMesh.SamplePosition(campusPosition, out NavMeshHit hit, RuntimeAnchorSnapMeters, NavMesh.AllAreas))
-                    campusPosition = hit.position;
-                anchorObject.transform.position = campusPosition;
+                anchorObject.transform.position = SnappedCampusPosition(destination.Latitude, destination.Longitude);
 
                 B9OutdoorDestinationAnchor anchor = anchorObject.AddComponent<B9OutdoorDestinationAnchor>();
                 anchor.Configure(
@@ -192,8 +210,34 @@ namespace ARNavB9V2.Outdoor
                     destination.Latitude,
                     destination.Longitude,
                     destination.ArrivalRadiusMeters);
+
+                // A building with several gates: one child point per gate; the route picks the nearest.
+                if (destination.HasAlternativeTargets)
+                {
+                    IReadOnlyList<B9CampusDestinationCatalog.TargetPoint> points = destination.TargetPoints;
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        B9CampusDestinationCatalog.TargetPoint point = points[i];
+                        var pointObject = new GameObject(string.IsNullOrWhiteSpace(point.Name)
+                            ? $"Gate {i + 1}"
+                            : $"Gate {i + 1} ({point.Name.Trim()})");
+                        pointObject.transform.SetParent(anchorObject.transform, false);
+                        pointObject.transform.position = SnappedCampusPosition(point.Latitude, point.Longitude);
+                        anchor.AddTargetPoint(point.Name, point.Latitude, point.Longitude, pointObject.transform);
+                    }
+                }
+
                 destinationAnchors.Add(anchor);
             }
+        }
+
+        /// <summary>The campus position of a GPS point, moved onto the campus NavMesh when one is within reach.</summary>
+        private Vector3 SnappedCampusPosition(double latitude, double longitude)
+        {
+            Vector3 campusPosition = outdoorMap.GpsToCampus(latitude, longitude);
+            if (NavMesh.SamplePosition(campusPosition, out NavMeshHit hit, RuntimeAnchorSnapMeters, NavMesh.AllAreas))
+                campusPosition = hit.position;
+            return campusPosition;
         }
 
         private bool HasAnchor(string destinationId)
@@ -254,6 +298,28 @@ namespace ARNavB9V2.Outdoor
                 return;
             }
 
+            // Reaching any gate of the destination is arriving: switch to the gate the user is at (kept while the
+            // user is still within the chosen gate's radius, so overlapping gates do not flip every frame).
+            if (activeDestinationAnchor != null
+                && activeDestinationAnchor.HasAlternativeTargets
+                && B9OutdoorMapDefinition.DistanceMeters(
+                    locationProvider.Latitude,
+                    locationProvider.Longitude,
+                    DestinationLatitude,
+                    DestinationLongitude) > DestinationArrivalRadius)
+            {
+                int reached = ArrivedTargetIndex(
+                    activeDestinationAnchor.TargetPoints,
+                    locationProvider.Latitude,
+                    locationProvider.Longitude,
+                    DestinationArrivalRadius);
+                if (reached >= 0)
+                {
+                    targetChosenWithFix = true;
+                    SetActiveTarget(reached);
+                }
+            }
+
             double entranceDistance = B9OutdoorMapDefinition.DistanceMeters(
                 locationProvider.Latitude,
                 locationProvider.Longitude,
@@ -294,6 +360,8 @@ namespace ARNavB9V2.Outdoor
                 < routeRefreshDistanceMeters)
                 return;
 
+            // A new route (start or re-route) guides to the nearest gate of a building with several.
+            ChooseActiveTarget();
             nextRefreshTime = Time.unscaledTime + routeRefreshSeconds;
             CalculateRoute(
                 RouteState.NavigatingToB9Entrance,
@@ -419,6 +487,8 @@ namespace ARNavB9V2.Outdoor
             selectedDestinationId = string.Empty;
             activeDestinationAnchor = null;
             activeB10Entrance = null;
+            activeTargetIndex = -1;
+            targetChosenWithFix = false;
             RemainingDistanceMeters = 0f;
             lastRoutedPosition = Vector3.positiveInfinity;
             nextRefreshTime = 0f;
@@ -565,6 +635,8 @@ namespace ARNavB9V2.Outdoor
         {
             activeDestinationAnchor = null;
             activeB10Entrance = null;
+            activeTargetIndex = -1;
+            targetChosenWithFix = false;
 
             if (IsB10Destination && TryChooseB10Entrance(out Transform entrance))
             {
@@ -590,6 +662,9 @@ namespace ARNavB9V2.Outdoor
                             StringComparison.OrdinalIgnoreCase))
                     {
                         activeDestinationAnchor = candidate;
+                        // Primary gate until a GPS fix lets the route pick the nearest one.
+                        if (candidate.HasAlternativeTargets)
+                            activeTargetIndex = 0;
                         return true;
                     }
                 }
@@ -598,20 +673,175 @@ namespace ARNavB9V2.Outdoor
             return IsIndoorB9Destination && b9EntranceAnchor != null;
         }
 
+        private B9OutdoorDestinationAnchor.TargetPoint ActiveTarget =>
+            activeDestinationAnchor != null
+            && activeDestinationAnchor.HasAlternativeTargets
+            && activeTargetIndex >= 0
+            && activeTargetIndex < activeDestinationAnchor.TargetPoints.Count
+            && activeDestinationAnchor.TargetPoints[activeTargetIndex] != null
+            && activeDestinationAnchor.TargetPoints[activeTargetIndex].Point != null
+                ? activeDestinationAnchor.TargetPoints[activeTargetIndex]
+                : null;
+
         private Transform DestinationTransform => activeDestinationAnchor != null
-            ? activeDestinationAnchor.transform
+            ? ActiveTarget != null ? ActiveTarget.Point : activeDestinationAnchor.transform
             : activeB10Entrance != null ? activeB10Entrance
             : IsIndoorB9Destination ? b9EntranceAnchor : null;
 
         private double DestinationLatitude => activeDestinationAnchor != null
-            ? activeDestinationAnchor.Latitude
+            ? ActiveTarget != null ? ActiveTarget.Latitude : activeDestinationAnchor.Latitude
             : activeB10Entrance != null ? activeB10EntranceLatitude
             : outdoorMap.EntranceLatitude;
 
         private double DestinationLongitude => activeDestinationAnchor != null
-            ? activeDestinationAnchor.Longitude
+            ? ActiveTarget != null ? ActiveTarget.Longitude : activeDestinationAnchor.Longitude
             : activeB10Entrance != null ? activeB10EntranceLongitude
             : outdoorMap.EntranceLongitude;
+
+        /// <summary>
+        /// Picks the gate of the active destination to guide to: the one with the shortest walk from the route start
+        /// (NavMesh path length, straight line where no path is found). After the first choice with a GPS fix, a
+        /// re-route only switches for a gate <see cref="TargetSwitchMarginMeters"/> nearer.
+        /// </summary>
+        private void ChooseActiveTarget()
+        {
+            if (activeDestinationAnchor == null || !activeDestinationAnchor.HasAlternativeTargets)
+                return;
+
+            IReadOnlyList<B9OutdoorDestinationAnchor.TargetPoint> targets = activeDestinationAnchor.TargetPoints;
+            if (locationProvider == null || !locationProvider.HasReliableFix)
+            {
+                if (activeTargetIndex < 0 || activeTargetIndex >= targets.Count)
+                    SetActiveTarget(0);
+                return;
+            }
+
+            float[] distances = MeasureTargetDistances(RouteStartPosition(), targets);
+            int chosen = ChooseTargetIndex(
+                distances,
+                targetChosenWithFix ? activeTargetIndex : -1,
+                TargetSwitchMarginMeters);
+            targetChosenWithFix = true;
+            SetActiveTarget(chosen);
+        }
+
+        private void SetActiveTarget(int index)
+        {
+            if (index == activeTargetIndex)
+                return;
+
+            activeTargetIndex = index;
+            // Another gate: the drawn route no longer leads to the target, so the next refresh redraws it.
+            lastRoutedPosition = Vector3.positiveInfinity;
+            nextRefreshTime = 0f;
+        }
+
+        private float[] MeasureTargetDistances(
+            Vector3 start,
+            IReadOnlyList<B9OutdoorDestinationAnchor.TargetPoint> targets)
+        {
+            var distances = new float[targets.Count];
+            bool hasNavMesh = schoolGroundNavMesh != null
+                              && schoolGroundNavMesh.navMeshData != null
+                              && schoolGroundNavMesh.isActiveAndEnabled;
+            NavMeshQueryFilter filter = GetSchoolGroundFilter();
+            NavMeshHit startHit = default;
+            bool hasSampledStart = hasNavMesh && NavMesh.SamplePosition(
+                start,
+                out startHit,
+                maximumStartSampleRadiusMeters,
+                filter);
+            var candidatePath = hasSampledStart ? new NavMeshPath() : null;
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                Transform point = targets[i] != null ? targets[i].Point : null;
+                if (point == null)
+                {
+                    distances[i] = float.PositiveInfinity;
+                    continue;
+                }
+
+                distances[i] = Vector2.Distance(
+                    new Vector2(start.x, start.z),
+                    new Vector2(point.position.x, point.position.z));
+                if (hasSampledStart
+                    && NavMesh.SamplePosition(point.position, out NavMeshHit endHit, entranceSampleRadiusMeters, filter)
+                    && NavMesh.CalculatePath(startHit.position, endHit.position, filter, candidatePath)
+                    && candidatePath.status == NavMeshPathStatus.PathComplete
+                    && candidatePath.corners != null
+                    && candidatePath.corners.Length >= 2)
+                {
+                    distances[i] = CalculateDistance(candidatePath.corners);
+                }
+            }
+
+            return distances;
+        }
+
+        /// <summary>
+        /// Index of the smallest distance. With a valid <paramref name="currentIndex"/>, it is kept unless another
+        /// point is more than <paramref name="switchMarginMeters"/> nearer. Non-finite distances count as unreachable;
+        /// when none is finite the current point (or the first) is kept.
+        /// </summary>
+        public static int ChooseTargetIndex(
+            IReadOnlyList<float> distances,
+            int currentIndex,
+            float switchMarginMeters)
+        {
+            if (distances == null || distances.Count == 0)
+                return -1;
+
+            bool hasCurrent = currentIndex >= 0 && currentIndex < distances.Count;
+            int best = -1;
+            float bestDistance = float.PositiveInfinity;
+            for (int i = 0; i < distances.Count; i++)
+            {
+                float distance = distances[i];
+                if (float.IsFinite(distance) && distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = i;
+                }
+            }
+
+            if (best < 0)
+                return hasCurrent ? currentIndex : 0;
+            if (hasCurrent
+                && float.IsFinite(distances[currentIndex])
+                && distances[currentIndex] - bestDistance <= Mathf.Max(0f, switchMarginMeters))
+                return currentIndex;
+            return best;
+        }
+
+        /// <summary>The nearest point within <paramref name="arrivalRadiusMeters"/> of the GPS position; -1 when none is.</summary>
+        public static int ArrivedTargetIndex(
+            IReadOnlyList<B9OutdoorDestinationAnchor.TargetPoint> targets,
+            double latitude,
+            double longitude,
+            float arrivalRadiusMeters)
+        {
+            if (targets == null)
+                return -1;
+
+            int reached = -1;
+            double nearest = double.PositiveInfinity;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                B9OutdoorDestinationAnchor.TargetPoint target = targets[i];
+                if (target == null || target.Point == null)
+                    continue;
+                double distance = B9OutdoorMapDefinition.DistanceMeters(
+                    latitude, longitude, target.Latitude, target.Longitude);
+                if (distance <= arrivalRadiusMeters && distance < nearest)
+                {
+                    nearest = distance;
+                    reached = i;
+                }
+            }
+
+            return reached;
+        }
 
         private float DestinationArrivalRadius => activeDestinationAnchor != null
             ? activeDestinationAnchor.ArrivalRadiusMeters

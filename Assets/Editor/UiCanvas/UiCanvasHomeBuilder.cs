@@ -62,11 +62,9 @@ namespace Game.Foundation.UI.EditorTools
             Button menu = AddSmallPill(content, "MenuButton", "Lịch sử/Cài đặt", UiTheme.Accent,
                 new Vector2(1f, 1f), new Vector2(-18f, -61f), new Vector2(162f, 32f), 12f);
 
-            // The assistant's picture is a placeholder until the 3D character render is exported.
+            // The assistant character (as in the Figma design: the character itself, no circle behind it).
             RectTransform avatar = NewRect(content, "Avatar", BottomLeft, new Vector2(8f, 18f), new Vector2(96f, 96f));
-            AddImage(avatar, LoadSprite(UiCanvasPaths.CircleSprite), UiTheme.Surface);
-            RectTransform face = NewRect(avatar, "Icon", Middle, Vector2.zero, new Vector2(44f, 44f));
-            AddImage(face, Icon(UiCanvasPaths.UserIconFile), Color.white);
+            AddImage(avatar, LoadSprite(UiCanvasPaths.AssistantPicture), Color.white).preserveAspect = true;
 
             RectTransform bubble = NewRect(content, "PromptBubble", BottomLeft, new Vector2(112f, 70f), new Vector2(110f, 24f));
             AddImage(bubble, Rounded16(), new Color(0f, 0f, 0f, 0.75f), Image.Type.Sliced);
@@ -104,9 +102,21 @@ namespace Game.Foundation.UI.EditorTools
             barLabel.textWrappingMode = TextWrappingModes.NoWrap;
             barLabel.overflowMode = TextOverflowModes.Ellipsis;
 
+            // Round buttons on the right, as in the Figma design: search (purple) above the VPS scan (white). They sit
+            // above the navigation overlay's destination panel ("Điểm đến" row), which shares the bottom of the screen.
+            Vector2 bottomRight = new Vector2(1f, 0f);
+            Button searchButton = AddIconButton(content, "SearchButton", LoadSprite(UiCanvasPaths.CircleSprite), bottomRight,
+                new Vector2(-25f, 295f), new Vector2(42f, 42f), new Vector2(42f, 42f), UiTheme.Accent);
+            RectTransform glass = NewRect(searchButton.transform, "Glass", Middle, Vector2.zero, new Vector2(20f, 20f));
+            AddImage(glass, LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.SearchGlassFile)), Color.white).preserveAspect = true;
+            Button scanButton = AddIconButton(content, "ScanButton", LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.ScanButtonFile)),
+                bottomRight, new Vector2(-26f, 245f), new Vector2(40f, 40f), new Vector2(40f, 40f), Color.white);
+
             UiBusyOverlay busy = AddBusyOverlay(page.transform);
 
             SetReference(page, "menuButton", menu);
+            SetReference(page, "searchButton", searchButton);
+            SetReference(page, "scanButton", scanButton);
             SetReference(page, "clearRouteButton", clear);
             SetReference(page, "searchBar", barButton);
             SetReference(page, "searchLabel", barLabel);

@@ -318,7 +318,8 @@ namespace Game.Foundation.UI.EditorTools
             RectTransform box = NewRect(row, "Box", MiddleLeft, new Vector2(2f, 0f), new Vector2(20f, 20f));
             AddImage(box, LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.CheckboxOutlineFile)), UiTheme.Primary, Image.Type.Sliced);
             RectTransform check = NewStretch(box, "Check");
-            Image checkImage = AddImage(check, LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.CheckboxFillFile)), UiTheme.Primary, Image.Type.Sliced);
+            // Filled box with a white tick (baked in the sprite, so it is drawn untinted and never sliced).
+            Image checkImage = AddImage(check, LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.CheckboxCheckedFile)), Color.white);
 
             AddText(row, "Label", label, "Regular", 14f, UiTheme.TextBody, TextAlignmentOptions.MidlineLeft,
                 MiddleLeft, new Vector2(36f, 0f), new Vector2(130f, 24f));

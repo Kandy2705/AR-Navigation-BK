@@ -73,6 +73,7 @@ namespace Game.Foundation.UI.EditorTools
             BuildMinimap(content, hud);
             BuildDestinationPanel(content, hud);
             BuildResearchPanel(content, hud);
+            BuildPlaceInfoPanel(content, hud);
 
             var pickerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(UiCanvasRegisterBuilder.PickerSheetPrefab);
             var picker = (GameObject)PrefabUtility.InstantiatePrefab(pickerPrefab, content);
@@ -206,6 +207,18 @@ namespace Game.Foundation.UI.EditorTools
             info.raycastTarget = false;
             info.gameObject.SetActive(false);
 
+            // Opens the whole description in a popup (it also opens by itself on arrival).
+            Button infoButton = AddLinkButton(panel, "PlaceInfoButton", "Xem thông tin tòa  ›", "SemiBold", 12f, UiTheme.Accent,
+                TopLeft, Vector2.zero, new Vector2(300f, 24f));
+            Height(infoButton.gameObject, 24f);
+            TextMeshProUGUI infoButtonLabel = infoButton.GetComponentInChildren<TextMeshProUGUI>();
+            if (infoButtonLabel != null)
+            {
+                infoButtonLabel.alignment = TextAlignmentOptions.MidlineLeft;
+            }
+
+            infoButton.gameObject.SetActive(false);
+
             Button start = AddIconPill(panel, "StartButton", Icon(UiCanvasIconGenerator.Navigate), "Bắt đầu / đổi điểm đến", UiTheme.Accent,
                 TopLeft, Vector2.zero, new Vector2(300f, ButtonHeight), 14f);
             Height(start.gameObject, ButtonHeight);
@@ -229,10 +242,89 @@ namespace Game.Foundation.UI.EditorTools
             SetReference(hud, "destinationField", fieldButton);
             SetReference(hud, "destinationLabel", label);
             SetReference(hud, "placeInfoLabel", info);
+            SetReference(hud, "placeInfoButton", infoButton);
             SetReference(hud, "startButton", start);
             SetReference(hud, "actionsRow", row.gameObject);
             SetReference(hud, "cancelButton", cancel);
             SetReference(hud, "exitButton", exit);
+        }
+
+        // ---------------------------------------------------------------- place information
+
+        /// <summary>Popup with the destination's introduction and history (from the admin page), scrollable when long.</summary>
+        private static void BuildPlaceInfoPanel(RectTransform content, NavigationHudUI hud)
+        {
+            RectTransform panel = NewStretch(content, "PlaceInfoPanel");
+            RectTransform scrim = NewStretch(panel, "Scrim");
+            Image scrimImage = AddImage(scrim, null, new Color(0f, 0f, 0f, 0.6f));
+            scrimImage.raycastTarget = true;
+            var scrimButton = scrim.gameObject.AddComponent<Button>();
+            scrimButton.targetGraphic = scrimImage;
+            scrimButton.transition = Selectable.Transition.None;
+
+            var card = new GameObject("Card", typeof(RectTransform)).GetComponent<RectTransform>();
+            card.SetParent(panel, false);
+            card.anchorMin = new Vector2(0f, 0.5f);
+            card.anchorMax = new Vector2(1f, 0.5f);
+            card.pivot = Middle;
+            card.offsetMin = new Vector2(SideMargin, -190f);
+            card.offsetMax = new Vector2(-SideMargin, 190f);
+            Image cardImage = AddImage(card, Rounded16(), UiTheme.Background, Image.Type.Sliced);
+            cardImage.raycastTarget = true; // taps on the card must not reach the scrim
+
+            RectTransform pin = NewRect(card, "Icon", TopLeft, new Vector2(16f, -18f), new Vector2(20f, 20f));
+            AddImage(pin, Icon(UiCanvasIconGenerator.Pin), UiTheme.Accent);
+            TextMeshProUGUI title = AddText(card, "Title", "Tòa", "SemiBold", 18f, UiTheme.TextTitle, TextAlignmentOptions.MidlineLeft,
+                TopLeft, new Vector2(44f, -14f), new Vector2(240f, 28f));
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+            title.overflowMode = TextOverflowModes.Ellipsis;
+            AddText(card, "Subtitle", "Giới thiệu và lịch sử", "Regular", 12f, UiTheme.TextSecondary, TextAlignmentOptions.MidlineLeft,
+                TopLeft, new Vector2(44f, -40f), new Vector2(240f, 18f));
+            Button close = AddIconButton(card, "CloseButton", Icon(UiCanvasIconGenerator.Cross),
+                new Vector2(1f, 1f), new Vector2(-6f, -6f), new Vector2(40f, 40f), new Vector2(18f, 18f), UiTheme.TextSecondary);
+
+            // Scrollable body between the header (68) and the button (16 + 44 + 12).
+            RectTransform area = NewBand(card, "Body", new Vector2(16f, 72f), new Vector2(-16f, -68f));
+            var scroll = area.gameObject.AddComponent<ScrollRect>();
+            RectTransform viewport = NewStretch(area, "Viewport");
+            viewport.gameObject.AddComponent<RectMask2D>();
+            Image catcher = AddImage(viewport, null, Color.clear);
+            catcher.raycastTarget = true;
+            var body = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
+            body.SetParent(viewport, false);
+            body.anchorMin = new Vector2(0f, 1f);
+            body.anchorMax = new Vector2(1f, 1f);
+            body.pivot = new Vector2(0.5f, 1f);
+            body.anchoredPosition = Vector2.zero;
+            body.sizeDelta = Vector2.zero;
+            var bodyLayout = body.gameObject.AddComponent<VerticalLayoutGroup>();
+            bodyLayout.childControlWidth = true;
+            bodyLayout.childControlHeight = true;
+            bodyLayout.childForceExpandWidth = true;
+            bodyLayout.childForceExpandHeight = false;
+            body.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            TextMeshProUGUI text = AddText(body, "Text", string.Empty, "Regular", 14f, UiTheme.TextBody, TextAlignmentOptions.TopLeft,
+                TopLeft, Vector2.zero, new Vector2(300f, 20f));
+            text.textWrappingMode = TextWrappingModes.Normal;
+            text.overflowMode = TextOverflowModes.Overflow;
+            text.raycastTarget = false;
+            scroll.viewport = viewport;
+            scroll.content = body;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+
+            Button done = AddSmallPill(card, "DoneButton", "Đã hiểu", UiTheme.Accent,
+                new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(200f, 44f), 14f);
+
+            panel.gameObject.SetActive(false);
+
+            SetReference(hud, "placeInfoPanel", panel.gameObject);
+            SetReference(hud, "placeInfoTitle", title);
+            SetReference(hud, "placeInfoBody", text);
+            SetReference(hud, "placeInfoScroll", scroll);
+            SetReference(hud, "placeInfoCloseButton", close);
+            SetReference(hud, "placeInfoDoneButton", done);
+            SetReference(hud, "placeInfoScrim", scrimButton);
         }
 
         // ---------------------------------------------------------------- research

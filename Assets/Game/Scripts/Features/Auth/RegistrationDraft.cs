@@ -10,5 +10,8 @@ namespace Game.Features.Auth
         public string Email = string.Empty;
         public string Gender = string.Empty;
         public DateTime? Birthday;
+
+        /// <summary>Profile picture picked on the form (shrunk JPEG), or null for the default picture.</summary>
+        public byte[] AvatarJpeg;
     }
 }

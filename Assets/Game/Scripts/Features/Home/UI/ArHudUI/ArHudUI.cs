@@ -9,7 +9,7 @@ namespace Game.Features.Home
 {
     /// <summary>
     /// The overlay on the camera view: "Lịch sử/Cài đặt" at the top, "Xóa chỉ đường" while a route is active,
-    /// and the assistant with its search bar at the bottom. The page background is transparent so the AR scene
+    /// and the assistant with its search bar at the bottom, plus the round search and VPS-scan buttons on the right. The page background is transparent so the AR scene
     /// shows through. The B9 navigation scene underneath reports the route through <see cref="ArNavigationBridge"/>.
     /// </summary>
     public class ArHudUI : UiPage
@@ -21,6 +21,8 @@ namespace Game.Features.Home
         [SerializeField] private Button menuButton;
         [SerializeField] private Button clearRouteButton;
         [SerializeField] private Button searchBar;
+        [SerializeField] private Button searchButton;
+        [SerializeField] private Button scanButton;
         [SerializeField] private TMP_Text searchLabel;
         [SerializeField] private TMP_Text promptLabel;
         [SerializeField] private UiBusyOverlay busy;
@@ -39,6 +41,15 @@ namespace Game.Features.Home
             menuButton.onClick.AddListener(OpenHistory);
             clearRouteButton.onClick.AddListener(ClearRoute);
             searchBar.onClick.AddListener(OpenChat);
+            if (searchButton != null)
+            {
+                searchButton.onClick.AddListener(OpenChat);
+            }
+
+            if (scanButton != null)
+            {
+                scanButton.onClick.AddListener(ArNavigationBridge.RequestRescan);
+            }
 
             // The guidance overlay in the navigation scene reports the route here and hides while this page is away.
             Hidden += OnPageHidden;

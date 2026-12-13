@@ -7,7 +7,8 @@ namespace Game.Features.Onboarding
 {
     /// <summary>
     /// Brand splash (logo, "Agentic AR", loading spinner). While it shows, a session saved at the last login is
-    /// restored with its refresh token; the user then lands on the AR home page, otherwise on the intro.
+    /// restored with its refresh token when "Ghi nhớ tôi" was ticked; the user then lands on the AR home page,
+    /// otherwise the saved tokens are dropped and the intro opens.
     /// </summary>
     public class SplashUI : UiPage
     {
@@ -33,12 +34,17 @@ namespace Game.Features.Onboarding
         private IEnumerator AdvanceAfterDelay()
         {
             bool? restored = null;
-            if (SessionRestorer.HasSavedSession)
+            if (SessionRestorer.ShouldRestore(new SavedCredentials()))
             {
                 SessionRestorer.TryRestore(result => restored = result);
             }
             else
             {
+                if (SessionRestorer.HasSavedSession)
+                {
+                    SessionRestorer.Forget();
+                }
+
                 restored = false;
             }
 

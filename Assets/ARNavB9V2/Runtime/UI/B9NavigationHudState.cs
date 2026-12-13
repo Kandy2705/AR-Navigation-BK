@@ -45,6 +45,9 @@ namespace ARNavB9V2.UI
         public bool MinimapExpanded { get; set; }
         public string MinimapHint { get; set; } = CollapsedMinimapHint;
 
+        /// <summary>True while the user stands at the destination (room reached, or campus place reached outdoors).</summary>
+        public bool Arrived { get; set; }
+
         /// <summary>Room id or campus place the user is being guided to; empty when no destination was applied.</summary>
         public string ActiveDestination { get; set; } = string.Empty;
     }

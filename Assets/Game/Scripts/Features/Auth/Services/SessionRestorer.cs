@@ -54,6 +54,22 @@ namespace Game.Features.Auth
 
         public static bool HasSavedSession => !string.IsNullOrEmpty(PlayerPrefs.GetString(LoginSession.RefreshTokenKey, string.Empty));
 
+        /// <summary>
+        /// "Ghi nhớ tôi": a saved session is only resumed at launch when the box was ticked at the last login.
+        /// </summary>
+        public static bool ShouldRestore(SavedCredentials credentials)
+        {
+            return HasSavedSession && credentials != null && credentials.IsRemembered;
+        }
+
+        /// <summary>Drops the saved tokens, so the next launch asks for a login.</summary>
+        public static void Forget()
+        {
+            PlayerPrefs.DeleteKey(LoginSession.RefreshTokenKey);
+            PlayerPrefs.DeleteKey(LoginSession.AccessTokenKey);
+            PlayerPrefs.Save();
+        }
+
         /// <param name="done">true when a session was restored and the user can go straight to the home page.</param>
         public static void TryRestore(Action<bool> done)
         {

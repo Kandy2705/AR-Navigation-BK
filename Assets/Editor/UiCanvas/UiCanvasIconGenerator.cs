@@ -7,9 +7,9 @@ using UnityEngine;
 namespace Game.Foundation.UI.EditorTools
 {
     /// <summary>
-    /// Line icons for the history, settings and contact screens, drawn as white strokes on a 24 grid (rendered at
-    /// 48 px) so Image.color tints them. They stand in for the Figma icons: export those over the same file names
-    /// and nothing else has to change.
+    /// Line icons drawn as white strokes on a 24 grid (rendered at 48 px) so Image.color tints them. Icons that
+    /// exist in the Figma design were exported over the same file names (see UiCanvasPaths.FigmaArt) and are
+    /// skipped here; only the navigation HUD icons the design has no counterpart for are still drawn.
     /// </summary>
     public static class UiCanvasIconGenerator
     {
@@ -87,6 +87,11 @@ namespace Game.Foundation.UI.EditorTools
 
         private static void Write(string fileName, Distance distanceToStroke)
         {
+            if (UiCanvasPaths.IsFigmaArt(fileName))
+            {
+                return; // Exported from the Figma design; never redraw over it.
+            }
+
             var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
             var pixels = new Color32[Size * Size];
             float scale = Grid / Size;

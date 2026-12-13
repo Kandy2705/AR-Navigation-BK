@@ -74,6 +74,34 @@ namespace Game.Features.Settings
             UserProfile profile = UserProfile.Load();
             Fill(profile);
             LoadPhoto(profile.AvatarUrl);
+            RefreshPhotoLink(profile.AvatarUrl);
+        }
+
+        /// <summary>
+        /// The cached link is signed for one day only, and is still empty when this screen opens before the login's
+        /// profile request returns; so the screen asks users/me again and shows the picture from the fresh link.
+        /// </summary>
+        private void RefreshPhotoLink(string cachedUrl)
+        {
+            string token = PlayerPrefs.GetString(LoginSession.AccessTokenKey, string.Empty);
+            if (!Application.isPlaying || string.IsNullOrEmpty(token))
+            {
+                return;
+            }
+
+            new ProfileService().GetUserProfile(token)
+                .Then(fromServer =>
+                {
+                    string url = fromServer?.avatarUrl ?? string.Empty;
+                    AccountSession.UpdateCachedAvatar(url);
+                    if (this == null || !isActiveAndEnabled || saving || (url == cachedUrl && shownPhoto != null))
+                    {
+                        return; // screen gone, an upload is setting its own picture, or the picture is already shown
+                    }
+
+                    LoadPhoto(url);
+                })
+                .Catch(error => Debug.LogWarning("[ProfileUI] Could not refresh the profile picture: " + error.Message));
         }
 
         private void OnDestroy()

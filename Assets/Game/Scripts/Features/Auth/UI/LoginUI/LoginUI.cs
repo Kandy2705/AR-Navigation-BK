@@ -83,6 +83,8 @@ namespace Game.Features.Auth
         {
             SetBusy(false);
             startSession(login, password);
+            // A picture chosen while registering this account goes up now that there is a session.
+            PendingAvatar.Default.UploadAfterLogin(email);
 
             if (rememberToggle.isOn)
             {

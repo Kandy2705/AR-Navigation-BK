@@ -77,6 +77,13 @@ namespace Game.Features.Auth
         private void HandleSuccess()
         {
             SetBusy(false);
+            // The account exists but nobody is signed in yet: the picked picture is uploaded after the first login.
+            RegistrationDraft draft = AuthFlow.Registration;
+            if (draft != null)
+            {
+                PendingAvatar.Default.Save(draft.Email, draft.AvatarJpeg);
+            }
+
             successOverlay.ShowThen(SuccessTitle, SuccessMessage, successSeconds, GoToLogin);
         }
 

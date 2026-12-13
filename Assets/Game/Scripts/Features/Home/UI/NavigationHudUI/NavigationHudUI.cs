@@ -47,11 +47,22 @@ namespace Game.Features.Home
         [SerializeField] private float placeInfoMaxHeight = 36f;
         [Tooltip("Lines of the description shown before \"…\" (TextMesh Pro does not save maxVisibleLines, so it is set here).")]
         [SerializeField] private int placeInfoMaxLines = 2;
+        [Tooltip("\"Xem thông tin tòa\": opens the full description; shown only when the place has one.")]
+        [SerializeField] private Button placeInfoButton;
         [SerializeField] private Button startButton;
         [SerializeField] private GameObject actionsRow;
         [SerializeField] private Button cancelButton;
         [SerializeField] private Button exitButton;
         [SerializeField] private UiPickerSheet picker;
+
+        [Header("Place information popup")]
+        [SerializeField] private GameObject placeInfoPanel;
+        [SerializeField] private TMP_Text placeInfoTitle;
+        [SerializeField] private TMP_Text placeInfoBody;
+        [SerializeField] private ScrollRect placeInfoScroll;
+        [SerializeField] private Button placeInfoCloseButton;
+        [SerializeField] private Button placeInfoDoneButton;
+        [SerializeField] private Button placeInfoScrim;
 
         [Header("Research")]
         [SerializeField] private GameObject researchPanel;
@@ -87,6 +98,8 @@ namespace Game.Features.Home
         private IB9NavigationHudModel model;
         private int baseSortingOrder;
         private string shownPlaceInfo;
+        private bool wasArrived;
+        private string arrivalPopupShownFor;
 
         public IB9NavigationHudModel Model => model;
 
@@ -107,6 +120,14 @@ namespace Game.Features.Home
             exportButton.onClick.AddListener(() => model?.ExportLogs());
             versionTemplate.gameObject.SetActive(false);
             researchPanel.SetActive(false);
+            if (placeInfoPanel != null)
+            {
+                placeInfoButton.onClick.AddListener(OpenPlaceInfo);
+                placeInfoCloseButton.onClick.AddListener(ClosePlaceInfo);
+                placeInfoDoneButton.onClick.AddListener(ClosePlaceInfo);
+                placeInfoScrim.onClick.AddListener(ClosePlaceInfo);
+                placeInfoPanel.SetActive(false);
+            }
             if (canvas != null && !canvas.isRootCanvas)
             {
                 // Nested under another canvas (previews, tests) the order only counts with an override.
@@ -122,12 +143,16 @@ namespace Game.Features.Home
         }
 
         /// <summary>True while the destination picker or the research panel covers the screen.</summary>
-        public bool OverlayOpen => researchPanel.activeSelf || picker.IsVisible;
+        public bool OverlayOpen => researchPanel.activeSelf || picker.IsVisible || PlaceInfoOpen;
+
+        /// <summary>True while the place information popup is open.</summary>
+        public bool PlaceInfoOpen => placeInfoPanel != null && placeInfoPanel.activeSelf;
 
         private void OnEnable()
         {
             ArNavigationBridge.VisibilityChanged += OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested += OnClearRouteRequested;
+            ArNavigationBridge.RescanRequested += OnRescanRequested;
             CampusPlaceInfo.Changed += Render;
             OnBridgeChanged();
         }
@@ -136,6 +161,7 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged -= OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested -= OnClearRouteRequested;
+            ArNavigationBridge.RescanRequested -= OnRescanRequested;
             CampusPlaceInfo.Changed -= Render;
         }
 
@@ -217,6 +243,63 @@ namespace Game.Features.Home
             UpdateSorting();
         }
 
+        /// <summary>Opens the popup with the selected place's full introduction and history; does nothing without one.</summary>
+        public void OpenPlaceInfo()
+        {
+            if (placeInfoPanel == null || model == null)
+            {
+                return;
+            }
+
+            string info = CampusPlaceInfo.ForDestination(model.SelectedDestination);
+            if (string.IsNullOrEmpty(info))
+            {
+                return;
+            }
+
+            placeInfoTitle.text = CampusPlaceInfo.PlaceName(model.SelectedDestination);
+            placeInfoBody.text = info;
+            placeInfoPanel.SetActive(true);
+            placeInfoPanel.transform.SetAsLastSibling();
+            if (placeInfoScroll != null)
+            {
+                placeInfoScroll.verticalNormalizedPosition = 1f;
+            }
+
+            UpdateSorting();
+        }
+
+        public void ClosePlaceInfo()
+        {
+            if (placeInfoPanel == null)
+            {
+                return;
+            }
+
+            placeInfoPanel.SetActive(false);
+            UpdateSorting();
+        }
+
+        /// <summary>On reaching the destination the place's information opens once by itself, so the user reads it there.</summary>
+        private void ShowPlaceInfoOnArrival(B9NavigationHudState state)
+        {
+            bool arrived = state.Arrived;
+            string destination = model.SelectedDestination;
+            if (arrived && !wasArrived && destination != arrivalPopupShownFor
+                && !string.IsNullOrEmpty(CampusPlaceInfo.ForDestination(destination)) && IsShown && !OverlayOpen)
+            {
+                arrivalPopupShownFor = destination;
+                OpenPlaceInfo();
+            }
+
+            if (!arrived && destination != arrivalPopupShownFor)
+            {
+                arrivalPopupShownFor = null;
+            }
+
+            wasArrived = arrived;
+        }
+
         public void OpenPicker()
         {
             if (model == null || model.DestinationChoices.Count == 0)
@@ -262,6 +345,7 @@ namespace Game.Features.Home
 
             RenderMinimap(state);
             RenderResearch(state);
+            ShowPlaceInfoOnArrival(state);
             ArNavigationBridge.PublishDestination(state.CancelVisible ? state.ActiveDestination : string.Empty);
         }
 
@@ -279,6 +363,10 @@ namespace Game.Features.Home
             string info = CampusPlaceInfo.ForDestination(model.SelectedDestination);
             bool visible = !string.IsNullOrEmpty(info);
             placeInfoLabel.gameObject.SetActive(visible);
+            if (placeInfoButton != null)
+            {
+                placeInfoButton.gameObject.SetActive(visible);
+            }
             if (!visible || info == shownPlaceInfo)
             {
                 shownPlaceInfo = visible ? info : null;
@@ -329,6 +417,11 @@ namespace Game.Features.Home
             minimapFrame.anchoredPosition = new Vector2(x, minimapFrame.anchoredPosition.y);
             minimapFrame.SetAsLastSibling();
             researchPanel.transform.SetAsLastSibling();
+            if (placeInfoPanel != null)
+            {
+                placeInfoPanel.transform.SetAsLastSibling();
+            }
+
             picker.transform.SetAsLastSibling();
         }
 
@@ -430,6 +523,11 @@ namespace Game.Features.Home
         private void OnClearRouteRequested()
         {
             model?.CancelNavigation();
+        }
+
+        private void OnRescanRequested()
+        {
+            model?.RetryVps();
         }
     }
 }

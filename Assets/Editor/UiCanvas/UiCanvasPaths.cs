@@ -15,6 +15,13 @@ namespace Game.Foundation.UI.EditorTools
 
         public const string RoundedSprite = CommonArts + "/ui_rounded_9slice.png";
         public const string CircleSprite = CommonArts + "/ui_circle.png";
+
+        /// <summary>The assistant character shown at the bottom left of the AR page.</summary>
+        // Art exported from the Figma design (file "UI App AR Agentic", page "Thiết kế giao diện").
+        public const string AssistantPicture = CommonArts + "/figma_assistant.png";
+        public const string ScanButtonFile = "figma_button_scan.png";
+        public const string SearchGlassFile = "figma_magnifier.png";
+        public const string ContactMailFile = "ui_icon_contact_mail.png";
         public const string AppCanvasPrefab = CommonPrefabs + "/AppCanvas.prefab";
 
         public const string ShellScene = "Assets/Game/Bundles/Scenes/AppShell.unity";
@@ -63,6 +70,8 @@ namespace Game.Foundation.UI.EditorTools
         public const string OutlineR16File = "ui_outline_r16.png";
         public const string CheckboxFillFile = "ui_checkbox_fill.png";
         public const string CheckboxOutlineFile = "ui_checkbox_outline.png";
+        /// <summary>Ticked checkbox: the filled box with a white check mark (drawn to match the Figma check icon).</summary>
+        public const string CheckboxCheckedFile = "ui_checkbox_checked.png";
         public const string BackIconFile = "ui_icon_back.png";
 
         // Phase 3 (register): avatar shape and dropdown chevron.
@@ -76,6 +85,22 @@ namespace Game.Foundation.UI.EditorTools
         public const string EyeOffIconFile = "icon_eye_off.png";
         public const string MailIconFile = "icon_mail.png";
         public const string CheckCircleFile = "icon_check_circle.png";
+
+        /// <summary>Common art exported from Figma; the sprite and icon generators leave these files alone.</summary>
+        private static readonly System.Collections.Generic.HashSet<string> FigmaArt = new System.Collections.Generic.HashSet<string>
+        {
+            "ui_icon_chevron_right.png", "ui_icon_search.png", "ui_icon_trash.png", "ui_icon_nav_phone.png",
+            "ui_icon_nav_clock.png", "ui_icon_nav_gear.png", "ui_icon_send.png", "ui_icon_user_line.png",
+            "ui_icon_help_ring.png", "ui_icon_doc.png", "ui_icon_logout.png", "ui_icon_pin.png", "ui_icon_handset.png",
+            "ui_icon_back.png", "ui_icon_chevron_down.png", ContactMailFile,
+            UserIconFile, PenBadgeFile, EyeIconFile, EyeOffIconFile, MailIconFile, CheckCircleFile,
+            ScanButtonFile, SearchGlassFile, "figma_assistant.png", CheckboxCheckedFile,
+        };
+
+        public static bool IsFigmaArt(string fileName)
+        {
+            return FigmaArt.Contains(fileName);
+        }
 
         /// <summary>9-slice border (all sides) for the sprites that stretch; 0 means no border.</summary>
         public static int NineSliceBorder(string fileName)

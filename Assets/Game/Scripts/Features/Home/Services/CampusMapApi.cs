@@ -15,6 +15,12 @@ namespace Game.Features.Home
 
         public void Load(Action<IReadOnlyList<B9RemoteCampusPlace>> onSuccess, Action<string> onError)
         {
+            LoadMap(map => onSuccess?.Invoke(map.Places), onError);
+        }
+
+        /// <summary>The whole campus map: the campuses (empty from older servers) and the buildings.</summary>
+        public void LoadMap(Action<B9RemoteCampusMap> onSuccess, Action<string> onError)
+        {
             string token = PlayerPrefs.GetString(AccessTokenKey, string.Empty);
             if (string.IsNullOrEmpty(token))
             {
@@ -31,10 +37,10 @@ namespace Game.Features.Home
             RestClient.Get(request)
                 .Then(response =>
                 {
-                    List<B9RemoteCampusPlace> places = CampusMapResponseParser.Parse(response.Text);
-                    if (places != null)
+                    B9RemoteCampusMap map = CampusMapResponseParser.ParseMap(response.Text);
+                    if (map != null)
                     {
-                        onSuccess?.Invoke(places);
+                        onSuccess?.Invoke(map);
                     }
                     else
                     {
@@ -45,14 +51,24 @@ namespace Game.Features.Home
         }
     }
 
-    /// <summary>Reads the {success, data: {buildings: [...]}} envelope of campus/map.</summary>
+    /// <summary>
+    /// Reads the {success, data: {campuses: [...], buildings: [...]}} envelope of campus/map. Each building may carry
+    /// campusId and entrances: [...]; responses from before campuses and entrances existed read as none of either.
+    /// </summary>
     public static class CampusMapResponseParser
     {
         /// <summary>JsonUtility cannot read null into a double; buildings without coordinates send null.</summary>
         private const double Missing = -999d;
 
         private static readonly Regex NullCoordinate =
-            new Regex("\"(latitude|longitude)\"\\s*:\\s*null", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            new Regex("\"(latitude|longitude|originLatitude|originLongitude)\"\\s*:\\s*null", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Other numbers and flags a server may send as null; read as 0 / false.</summary>
+        private static readonly Regex NullNumber =
+            new Regex("\"(originAltitude|radiusMeters|buildingCount|sortOrder)\"\\s*:\\s*null", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex NullFlag =
+            new Regex("\"(isPrimary)\"\\s*:\\s*null", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         [Serializable]
         private sealed class Envelope
@@ -64,7 +80,21 @@ namespace Game.Features.Home
         [Serializable]
         private sealed class MapData
         {
+            public List<CampusData> campuses;
             public List<BuildingData> buildings;
+        }
+
+        [Serializable]
+        private sealed class CampusData
+        {
+            public string id;
+            public string name;
+            public string address;
+            public double originLatitude = Missing;
+            public double originLongitude = Missing;
+            public double originAltitude;
+            public double radiusMeters;
+            public int buildingCount;
         }
 
         [Serializable]
@@ -73,12 +103,33 @@ namespace Game.Features.Home
             public string id;
             public string name;
             public string content;
-            public double latitude;
-            public double longitude;
+            public string campusId;
+            public double latitude = Missing;
+            public double longitude = Missing;
+            public List<EntranceData> entrances;
+        }
+
+        [Serializable]
+        private sealed class EntranceData
+        {
+            public string id;
+            public string buildingId;
+            public string name;
+            public double latitude = Missing;
+            public double longitude = Missing;
+            public bool isPrimary;
+            public int sortOrder;
         }
 
         /// <summary>The buildings of the response, or null when it is not a successful campus map.</summary>
         public static List<B9RemoteCampusPlace> Parse(string json)
+        {
+            B9RemoteCampusMap map = ParseMap(json);
+            return map != null ? new List<B9RemoteCampusPlace>(map.Places) : null;
+        }
+
+        /// <summary>The campuses and buildings of the response, or null when it is not a successful campus map.</summary>
+        public static B9RemoteCampusMap ParseMap(string json)
         {
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -88,7 +139,10 @@ namespace Game.Features.Home
             Envelope envelope;
             try
             {
-                string readable = NullCoordinate.Replace(json, match => "\"" + match.Groups[1].Value + "\":" + Missing.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                string missing = Missing.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string readable = NullCoordinate.Replace(json, match => "\"" + match.Groups[1].Value + "\":" + missing);
+                readable = NullNumber.Replace(readable, match => "\"" + match.Groups[1].Value + "\":0");
+                readable = NullFlag.Replace(readable, match => "\"" + match.Groups[1].Value + "\":false");
                 envelope = JsonUtility.FromJson<Envelope>(readable);
             }
             catch (ArgumentException)
@@ -101,29 +155,73 @@ namespace Game.Features.Home
                 return null;
             }
 
-            var places = new List<B9RemoteCampusPlace>();
-            if (envelope.data.buildings == null)
+            var campuses = new List<B9RemoteCampus>();
+            if (envelope.data.campuses != null)
             {
-                return places;
-            }
-
-            foreach (BuildingData building in envelope.data.buildings)
-            {
-                if (building == null)
+                foreach (CampusData campus in envelope.data.campuses)
                 {
-                    continue;
-                }
+                    if (campus == null || string.IsNullOrWhiteSpace(campus.id)
+                        || campus.originLatitude == Missing || campus.originLongitude == Missing)
+                    {
+                        continue;
+                    }
 
-                bool located = building.latitude != Missing && building.longitude != Missing;
-                places.Add(new B9RemoteCampusPlace(
-                    building.id,
-                    building.name,
-                    located ? building.latitude : (double?)null,
-                    located ? building.longitude : (double?)null,
-                    building.content));
+                    campuses.Add(new B9RemoteCampus(
+                        campus.id,
+                        campus.name,
+                        campus.originLatitude,
+                        campus.originLongitude,
+                        campus.originAltitude,
+                        campus.radiusMeters,
+                        campus.address,
+                        campus.buildingCount));
+                }
             }
 
-            return places;
+            var places = new List<B9RemoteCampusPlace>();
+            if (envelope.data.buildings != null)
+            {
+                foreach (BuildingData building in envelope.data.buildings)
+                {
+                    if (building == null)
+                    {
+                        continue;
+                    }
+
+                    var entrances = new List<B9RemoteCampusEntrance>();
+                    if (building.entrances != null)
+                    {
+                        foreach (EntranceData entrance in building.entrances)
+                        {
+                            if (entrance == null)
+                            {
+                                continue;
+                            }
+
+                            bool entranceLocated = entrance.latitude != Missing && entrance.longitude != Missing;
+                            entrances.Add(new B9RemoteCampusEntrance(
+                                entrance.id,
+                                entrance.name,
+                                entranceLocated ? entrance.latitude : (double?)null,
+                                entranceLocated ? entrance.longitude : (double?)null,
+                                entrance.isPrimary,
+                                entrance.sortOrder));
+                        }
+                    }
+
+                    bool located = building.latitude != Missing && building.longitude != Missing;
+                    places.Add(new B9RemoteCampusPlace(
+                        building.id,
+                        building.name,
+                        located ? building.latitude : (double?)null,
+                        located ? building.longitude : (double?)null,
+                        building.content,
+                        string.IsNullOrWhiteSpace(building.campusId) ? null : building.campusId.Trim(),
+                        entrances));
+                }
+            }
+
+            return new B9RemoteCampusMap(campuses, places);
         }
     }
 }

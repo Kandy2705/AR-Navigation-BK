@@ -3,8 +3,8 @@ using UnityEngine;
 namespace Game.Features.Auth
 {
     /// <summary>
-    /// "Ghi nhớ tôi": the email the login form pre-fills. The password is never stored; staying signed in is done
-    /// with the refresh token (<see cref="SessionRestorer"/>). Older builds kept the password in plain text under
+    /// "Ghi nhớ tôi": the email the login form pre-fills, and whether the app signs back in by itself at launch
+    /// (<see cref="SessionRestorer.ShouldRestore"/>, with the refresh token). The password is never stored. Older builds kept the password in plain text under
     /// <see cref="LegacyPasswordKey"/>, so that key is deleted whenever this class writes.
     /// </summary>
     public sealed class SavedCredentials

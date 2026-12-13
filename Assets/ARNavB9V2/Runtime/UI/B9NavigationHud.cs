@@ -340,6 +340,7 @@ namespace ARNavB9V2.UI
             RefreshExperimentStatus();
             RefreshHarmonySelector();
             RefreshActionButtons();
+            state.Arrived = false; // the branch below that sees the destination reached sets it again
 
             if (reliabilityController != null
                 && reliabilityController.PdrFallbackDestinationArrived)
@@ -409,6 +410,7 @@ namespace ARNavB9V2.UI
                 }
                 else
                 {
+                    state.Arrived = routeController.HasArrivedAtDestination;
                     state.Summary = routeController.HasArrivedAtDestination
                         ? "Đã tới " + routeController.SelectedDestinationName
                         : "Đang dẫn đường outdoor tới " + routeController.SelectedDestinationName;
@@ -451,6 +453,7 @@ namespace ARNavB9V2.UI
                             && !string.IsNullOrWhiteSpace(indoorRouteController.DestinationRoomId)
                 ? indoorRouteController.DestinationRoomId
                 : "điểm đích";
+            state.Arrived = true;
             state.Status = $"Đã đến {roomId}";
             state.Detail = "PDR đã tới điểm đích · đã dừng quét VPS";
             state.Summary = "Hoàn thành chỉ đường · có thể chọn điểm đến tiếp theo";
@@ -557,6 +560,7 @@ namespace ARNavB9V2.UI
                     state.Summary = $"Đang dẫn đường bên trong tới {roomId}";
                     break;
                 case B9IndoorRouteController.IndoorRouteState.Arrived:
+                    state.Arrived = true;
                     state.Status = $"Đã đến {roomId}";
                     state.Detail = $"Trong {activeBuilding}{floor} · đã tới điểm đích · {trackingLabel}";
                     state.Summary = $"Hoàn thành tuyến tới {roomId}";

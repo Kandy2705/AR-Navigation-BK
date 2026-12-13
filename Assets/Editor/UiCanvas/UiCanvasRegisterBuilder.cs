@@ -61,7 +61,8 @@ namespace Game.Foundation.UI.EditorTools
 
             RectTransform form = AddScrollArea(content, "Form", ProfileScrollInset, ProfileContentHeight);
             Button back = AddAuthHeader(form, "Hoàn thiện hồ sơ của bạn!", "Để được tham gia thì bạn hãy hoàn thiện hồ sơ bên dưới.", 50f, twoLineTitle: true);
-            AddAvatar(form, 271f);
+            RectTransform avatar = AddAvatar(form, 271f);
+            Button avatarButton = UiCanvasSettingsBuilder.MakeAvatarPickable(avatar, out RawImage photo);
 
             RectTransform card = AddInputCard(form, "Card", ProfileCardTop, 5, ProfileRowHeight);
             UiTextField name = AddInputRow(card, 0, "NameField", "Tên người dùng", null, false, TouchScreenKeyboardType.Default, ProfileRowHeight);
@@ -76,6 +77,9 @@ namespace Game.Foundation.UI.EditorTools
             UiPickerSheet sheet = AddSheet(page.transform);
 
             SetReference(page, "backButton", back);
+            SetReference(page, "avatarButton", avatarButton);
+            SetReference(page, "avatarPhoto", photo);
+            SetReference(page, "avatarPlaceholder", avatar.Find("Icon").gameObject);
             SetReference(page, "nameField", name);
             SetReference(page, "phoneField", phone);
             SetReference(page, "emailField", email);

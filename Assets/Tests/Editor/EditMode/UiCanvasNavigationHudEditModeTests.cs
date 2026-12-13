@@ -113,6 +113,58 @@ namespace TestAR.Tests.Editor.EditMode
         }
 
         [Test]
+        public void PlaceInfo_ButtonOpensThePopup_AndArrivalOpensItOnce()
+        {
+            using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))
+            {
+                const string history = "Xây năm 1974, nay là nhà học của khoa.";
+                CampusPlaceInfo.Update(new[] { new ARNavB9V2.Data.B9RemoteCampusPlace("1", "B9", null, null, history) });
+                hud.Render();
+
+                Assert.IsTrue(Active(harness, Panel + "PlaceInfoButton"), "a place with a description gets the button");
+                Assert.IsFalse(hud.PlaceInfoOpen);
+                harness.Find<Button>(Panel + "PlaceInfoButton").onClick.Invoke();
+                Assert.IsTrue(hud.PlaceInfoOpen);
+                Assert.AreEqual("B9", harness.Find<TMP_Text>("Content/PlaceInfoPanel/Card/Title").text);
+                Assert.AreEqual(history, harness.Find<TMP_Text>("Content/PlaceInfoPanel/Card/Body/Viewport/Content/Text").text);
+                harness.Find<Button>("Content/PlaceInfoPanel/Card/DoneButton").onClick.Invoke();
+                Assert.IsFalse(hud.PlaceInfoOpen);
+
+                model.State.Arrived = true;
+                hud.Render();
+                Assert.IsTrue(hud.PlaceInfoOpen, "arriving opens the place's information");
+                harness.Find<Button>("Content/PlaceInfoPanel/Card/CloseButton").onClick.Invoke();
+                hud.Render();
+                Assert.IsFalse(hud.PlaceInfoOpen, "closed stays closed while the user stands there");
+
+                model.State.Arrived = false;
+                hud.Render();
+                model.State.Arrived = true;
+                hud.Render();
+                Assert.IsFalse(hud.PlaceInfoOpen, "the same destination does not pop up twice");
+
+                model.SelectedDestination = "[Trong] B9 · B9-101";
+                model.State.Arrived = false;
+                hud.Render();
+                model.State.Arrived = true;
+                hud.Render();
+                Assert.IsTrue(hud.PlaceInfoOpen, "a new destination pops up again");
+            }
+        }
+
+        [Test]
+        public void PlaceInfo_WithoutADescription_HasNoButtonAndNoPopup()
+        {
+            using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))
+            {
+                model.State.Arrived = true;
+                hud.Render();
+                Assert.IsFalse(Active(harness, Panel + "PlaceInfoButton"));
+                Assert.IsFalse(hud.PlaceInfoOpen);
+            }
+        }
+
+        [Test]
         public void Render_WhenTheDescriptionIsLong_ShowsTwoLinesEndingInAnEllipsis()
         {
             using (var harness = Open(out NavigationHudUI hud, out FakeNavigationHudModel model))

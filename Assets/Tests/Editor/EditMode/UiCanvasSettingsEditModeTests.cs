@@ -122,6 +122,68 @@ namespace TestAR.Tests.Editor.EditMode
         // ------------------------------------------------------------------ session restore (refresh token)
 
         [Test]
+        public void SessionRestorer_ShouldRestore_OnlyWhenRememberMeWasTicked()
+        {
+            var saved = new SavedCredentials(KeyPrefix);
+            saved.Forget();
+            PlayerPrefs.SetString("REFRESH_TOKEN", "old-refresh");
+            try
+            {
+                Assert.IsFalse(SessionRestorer.ShouldRestore(saved), "\"Ghi nhớ tôi\" unticked: log in again");
+                saved.Remember("a@b.com");
+                Assert.IsTrue(SessionRestorer.ShouldRestore(saved));
+
+                SessionRestorer.Forget();
+                Assert.IsFalse(SessionRestorer.HasSavedSession);
+                Assert.IsFalse(SessionRestorer.ShouldRestore(saved), "no token, nothing to restore");
+            }
+            finally
+            {
+                saved.Forget();
+            }
+        }
+
+        // ------------------------------------------------------------------ register picture (uploaded after login)
+
+        [Test]
+        public void PendingAvatar_UploadsAfterTheFirstLoginAndThenForgetsIt()
+        {
+            string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pending_avatar_test_" + Guid.NewGuid().ToString("N"));
+            var pending = new PendingAvatar(folder, () => api);
+            try
+            {
+                pending.Save("New@B.com", null);
+                Assert.IsFalse(pending.Has("new@b.com"), "no picture picked: the account keeps the default one");
+
+                pending.Save("New@B.com", new byte[] { 1, 2, 3 });
+                Assert.IsTrue(pending.Has(" new@b.com "), "email case and spaces do not matter");
+
+                api.AvatarError = "offline";
+                pending.UploadAfterLogin("new@b.com");
+                Assert.IsTrue(pending.Has("new@b.com"), "a failed upload is tried again at the next login");
+
+                api.AvatarError = null;
+                api.AvatarUrl = "https://example.test/a.jpg";
+                string uploaded = null;
+                pending.UploadAfterLogin("new@b.com", url => uploaded = url);
+                Assert.AreEqual(1, api.AvatarUploads.Count);
+                CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, api.AvatarUploads[0]);
+                Assert.AreEqual("https://example.test/a.jpg", uploaded);
+                Assert.IsFalse(pending.Has("new@b.com"));
+
+                pending.UploadAfterLogin("other@b.com");
+                Assert.AreEqual(1, api.AvatarUploads.Count, "nothing kept for another account");
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(folder))
+                {
+                    System.IO.Directory.Delete(folder, true);
+                }
+            }
+        }
+
+        [Test]
         public void SessionRestorer_WithoutASavedToken_DoesNotCallTheBackend()
         {
             var refresh = new FakeRefreshApi();
@@ -857,6 +919,34 @@ namespace TestAR.Tests.Editor.EditMode
 
                 CollectionAssert.AreEqual(new[] { "mailto:" + ContactInfo.Email }, opened);
             }
+        }
+
+        [Test]
+        public void Contact_WhenARowIsTapped_OpensTheMapTheDialerOrTheMailApp()
+        {
+            using (var harness = new PageHarness(UiCanvasSettingsBuilder.ContactName, KeyPrefix))
+            {
+                var opened = new List<string>();
+                ContactInfo.OpenUrl = opened.Add;
+                harness.Open<ContactUI>();
+
+                harness.Click("Content/AddressRow");
+                harness.Click("Content/PhoneRow");
+                harness.Click("Content/EmailRow");
+
+                CollectionAssert.AreEqual(new[] { ContactInfo.MapsUrl, "tel:0865127514", "mailto:" + ContactInfo.Email }, opened);
+            }
+        }
+
+        [Test]
+        public void ContactInfo_Links_AreValidForTheirApps()
+        {
+            Assert.AreEqual("0865127514", ContactInfo.DialDigits("0865 127 514"));
+            Assert.AreEqual("+84865127514", ContactInfo.DialDigits("+84 865-127-514"));
+            StringAssert.StartsWith("geo:0,0?q=", ContactInfo.MapsUrlFor(true));
+            StringAssert.StartsWith("https://www.google.com/maps/search/?api=1&query=", ContactInfo.MapsUrlFor(false));
+            StringAssert.DoesNotContain(" ", ContactInfo.MapsUrlFor(false), "the address is URL-encoded");
+            Assert.AreEqual(ContactInfo.Address, Uri.UnescapeDataString(ContactInfo.MapsUrlFor(true).Substring("geo:0,0?q=".Length)));
         }
 
         // ------------------------------------------------------------------ helpers
