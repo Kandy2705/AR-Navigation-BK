@@ -82,6 +82,31 @@ namespace ARNavB9V2.Tests
         }
 
         [Test]
+        public void BuildInterface_WithCampusDestinations_ListsTheBuildingsFirst_IncludingB9()
+        {
+            var serialized = new SerializedObject(hud);
+            serialized.FindProperty("campusDestinations").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<B9CampusDestinationCatalog>("Assets/ARNavB9V2/Data/Buildings/B9CampusDestinationCatalog.asset");
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            Build(withBuilding: true);
+
+            StringAssert.StartsWith("[Ngoài] ", hud.DestinationChoices[0], "buildings come before the room lists");
+            CollectionAssert.Contains(hud.DestinationChoices, "[Ngoài] Tòa B9", "B9 itself is an outdoor destination too");
+            int lastOutdoor = -1;
+            int firstIndoor = int.MaxValue;
+            for (int i = 0; i < hud.DestinationChoices.Count; i++)
+            {
+                if (hud.DestinationChoices[i].StartsWith("[Ngoài] "))
+                    lastOutdoor = i;
+                else
+                    firstIndoor = System.Math.Min(firstIndoor, i);
+            }
+
+            Assert.Less(lastOutdoor, firstIndoor);
+        }
+
+        [Test]
         public void BuildInterface_WhenTheDefaultDestinationIsOn_SelectsRoom104()
         {
             var serialized = new SerializedObject(hud);

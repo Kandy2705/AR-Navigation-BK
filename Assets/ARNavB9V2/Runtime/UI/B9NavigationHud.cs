@@ -697,12 +697,29 @@ namespace ARNavB9V2.UI
             return destinationId;
         }
 
-        /// <summary>Rebuilds the picker list (B9 rooms, B10 rooms, outdoor places) and returns the default choice.</summary>
+        /// <summary>Rebuilds the picker list (campus buildings, then B9 rooms, then B10 rooms) and returns the default choice.</summary>
         private string BuildDestinationChoices()
         {
             destinationChoiceValues.Clear();
             destinationChoices.Clear();
             string initialChoice = string.Empty;
+
+            // Buildings first, so they are not lost below the room lists. A building with indoor navigation (B9)
+            // is listed too: "[Ngoài] Tòa B9" guides to the building itself, its rooms are the "[Trong]" choices.
+            if (campusDestinations != null)
+            {
+                foreach (B9CampusDestinationCatalog.Destination destination
+                         in campusDestinations.Destinations)
+                {
+                    if (destination == null || string.IsNullOrWhiteSpace(destination.Id))
+                        continue;
+                    string label = "[Ngoài] " + destination.DisplayName;
+                    if (destinationChoiceValues.ContainsKey(label))
+                        continue;
+                    destinationChoices.Add(label);
+                    destinationChoiceValues[label] = OutdoorPrefix + destination.Id;
+                }
+            }
 
             foreach (B9BuildingDefinition.RoomDefinition room in building.Rooms)
             {
@@ -735,19 +752,6 @@ namespace ARNavB9V2.UI
                     string label = "[Trong] B10 · " + room.RoomId;
                     destinationChoices.Add(label);
                     destinationChoiceValues[label] = RoomPrefix + room.RoomId;
-                }
-            }
-
-            if (campusDestinations != null)
-            {
-                foreach (B9CampusDestinationCatalog.Destination destination
-                         in campusDestinations.Destinations)
-                {
-                    if (destination == null || destination.IndoorNavigationAvailable)
-                        continue;
-                    string label = "[Ngoài] " + destination.DisplayName;
-                    destinationChoices.Add(label);
-                    destinationChoiceValues[label] = OutdoorPrefix + destination.Id;
                 }
             }
 
