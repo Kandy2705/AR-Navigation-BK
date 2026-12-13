@@ -31,6 +31,12 @@ namespace ARNavB9V2.Reliability
         [SerializeField, Min(0.2f)] private float innerNavMeshSampleRadiusMeters = 3f;
         [SerializeField, Min(0.2f)] private float destinationSampleRadiusMeters = 6f;
         [SerializeField, Min(0f)] private float minimumPdrHoldSeconds = 0.35f;
+        [Tooltip("PDR goes back to GPS only this far from where it started: GPS enters the outer volume at its edge, so a step or two along the building must not end the entry.")]
+        [SerializeField, Min(0f)] private float pdrRetreatDistanceMeters = 6f;
+        [Tooltip("...and only after staying outside the outer volume this long.")]
+        [SerializeField, Min(0f)] private float pdrRetreatOutsideSeconds = 3f;
+        [Tooltip("MultiSet starts scanning after this long in the entry even if PDR has not reached the inner volume (PDR drifts; the walkway beside the building is outside it).")]
+        [SerializeField, Min(1f)] private float scanWithoutInnerVolumeSeconds = 6f;
         [SerializeField, Min(0.5f)] private float pdrFallbackArrivalDistanceMeters = 1.8f;
         [SerializeField, Min(1f)] private float forcedApproximateLocalizationSeconds = 30f;
         [SerializeField, Min(1f)] private float approximatePoseSampleRadiusMeters = 12f;
@@ -45,6 +51,8 @@ namespace ARNavB9V2.Reliability
         private readonly List<Vector3> transitionGuidance = new List<Vector3>(32);
         private NavMeshPath indoorPreviewPath;
         private float enteredPdrAt;
+        private Vector3 pdrEntryCampusPoint;
+        private float pdrOutsideOuterSince = -1f;
         private float nextGuidanceAt;
         private B9PortalAnchor activeExitPortal;
         private Transform activeExitIndoorAnchor;
@@ -556,6 +564,8 @@ namespace ARNavB9V2.Reliability
             forcedApproximateLocalizationUsed = false;
             transitionPdr.BeginTracking(campusPoint);
             enteredPdrAt = Time.unscaledTime;
+            pdrEntryCampusPoint = campusPoint;
+            pdrOutsideOuterSince = -1f;
             outdoor.PoseController.enabled = false;
             outdoor.RouteController.enabled = false;
             ActiveSource = B9PoseSource.Pdr;
@@ -577,8 +587,50 @@ namespace ARNavB9V2.Reliability
                 return;
             }
 
-            if (!ContainsOuterCampusPoint(campusPoint))
+            float heldSeconds = Time.unscaledTime - enteredPdrAt;
+            if (heldSeconds >= scanWithoutInnerVolumeSeconds)
+            {
+                ChangeState(
+                    B9NavigationState.VpsScanning,
+                    $"PDR held {heldSeconds:0.0}s at {activeBuildingId}; start MultiSet localization before the inner volume");
+                vpsTransition.BeginAutomaticLocalization();
+                return;
+            }
+
+            if (ContainsOuterCampusPoint(campusPoint))
+            {
+                pdrOutsideOuterSince = -1f;
+                return;
+            }
+
+            if (pdrOutsideOuterSince < 0f)
+                pdrOutsideOuterSince = Time.unscaledTime;
+            if (ShouldRetreatFromEntry(
+                    Vector3.Distance(Flat(campusPoint), Flat(pdrEntryCampusPoint)),
+                    Time.unscaledTime - pdrOutsideOuterSince,
+                    pdrRetreatDistanceMeters,
+                    pdrRetreatOutsideSeconds))
                 RestoreOutdoorGps($"left {activeBuildingId} handover volume before scanning");
+        }
+
+        /// <summary>
+        /// Whether PDR outside the outer volume really means the user walked away: far enough from where the entry
+        /// began and for long enough. GPS starts the entry at the volume's edge, so leaving it by a step is noise.
+        /// </summary>
+        public static bool ShouldRetreatFromEntry(
+            float distanceFromEntryMeters,
+            float outsideSeconds,
+            float retreatDistanceMeters,
+            float retreatOutsideSeconds)
+        {
+            return distanceFromEntryMeters >= retreatDistanceMeters
+                   && outsideSeconds >= retreatOutsideSeconds;
+        }
+
+        private static Vector3 Flat(Vector3 point)
+        {
+            point.y = 0f;
+            return point;
         }
 
         private void UpdatePdrPresentation(bool force = false)

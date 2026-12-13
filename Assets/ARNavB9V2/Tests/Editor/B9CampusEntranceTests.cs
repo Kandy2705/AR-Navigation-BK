@@ -178,6 +178,16 @@ namespace ARNavB9V2.Tests
         }
 
         [Test]
+        public void ShouldRetreatFromEntry_OnlyWhenFarFromTheEntryForAWhile()
+        {
+            // The 13/12 trial: PDR left the outer volume 0.2 m and 0.4 s after the entry began and went back to GPS.
+            Assert.IsFalse(ARNavB9V2.Reliability.B9ReliableNavigationController.ShouldRetreatFromEntry(0.2f, 0.4f, 6f, 3f));
+            Assert.IsFalse(ARNavB9V2.Reliability.B9ReliableNavigationController.ShouldRetreatFromEntry(8f, 1f, 6f, 3f), "not long enough");
+            Assert.IsFalse(ARNavB9V2.Reliability.B9ReliableNavigationController.ShouldRetreatFromEntry(2f, 10f, 6f, 3f), "not far enough");
+            Assert.IsTrue(ARNavB9V2.Reliability.B9ReliableNavigationController.ShouldRetreatFromEntry(7f, 3.5f, 6f, 3f));
+        }
+
+        [Test]
         public void ChooseTargetIndex_PrefersAReachableGateOverACloserUnreachableOne()
         {
             // 20 m in a straight line but off the NavMesh, against a walked 85 m path: the walked one wins.
