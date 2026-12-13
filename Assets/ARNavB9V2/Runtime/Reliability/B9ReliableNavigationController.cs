@@ -37,6 +37,8 @@ namespace ARNavB9V2.Reliability
         [SerializeField, Min(0f)] private float pdrRetreatOutsideSeconds = 3f;
         [Tooltip("MultiSet starts scanning after this long in the entry even if PDR has not reached the inner volume (PDR drifts; the walkway beside the building is outside it).")]
         [SerializeField, Min(1f)] private float scanWithoutInnerVolumeSeconds = 6f;
+        [Tooltip("An entry started by arriving at the entrance (often just outside the outer volume) goes back to GPS only this far from where it began.")]
+        [SerializeField, Min(0f)] private float arrivalEntryRetreatDistanceMeters = 15f;
         [Tooltip("\"Quét VPS\" shows once the outdoor route to a B9/B10 room is this close to the entrance (or has arrived).")]
         [SerializeField, Min(1f)] private float manualScanMaximumDistanceMeters = 40f;
         [SerializeField, Min(0.5f)] private float pdrFallbackArrivalDistanceMeters = 1.8f;
@@ -55,6 +57,7 @@ namespace ARNavB9V2.Reliability
         private float enteredPdrAt;
         private Vector3 pdrEntryCampusPoint;
         private float pdrOutsideOuterSince = -1f;
+        private bool entryStartedByArrival;
         private float nextGuidanceAt;
         private B9PortalAnchor activeExitPortal;
         private Transform activeExitIndoorAnchor;
@@ -544,11 +547,13 @@ namespace ARNavB9V2.Reliability
             if (!SelectEntryBuilding())
                 return;
 
+            bool byArrival = !ContainsOuterCampusPoint(campusPoint);
             BeginEntry(
                 campusPoint,
-                arrived
+                byArrival
                     ? $"arrived at the {activeBuildingId} entrance; GPS correction frozen"
-                    : $"entered outer {activeBuildingId} volume; GPS correction frozen");
+                    : $"entered outer {activeBuildingId} volume; GPS correction frozen",
+                byArrival);
         }
 
         /// <summary>
@@ -627,8 +632,9 @@ namespace ARNavB9V2.Reliability
                    || vpsTransition.SelectBuildingForRoom(outdoor.RouteController.SelectedRoomId);
         }
 
-        private void BeginEntry(Vector3 campusPoint, string reason)
+        private void BeginEntry(Vector3 campusPoint, string reason, bool startedByArrival = false)
         {
+            entryStartedByArrival = startedByArrival;
             forcedApproximateLocalizationUsed = false;
             transitionPdr.BeginTracking(campusPoint);
             enteredPdrAt = Time.unscaledTime;
@@ -674,7 +680,7 @@ namespace ARNavB9V2.Reliability
             if (ShouldRetreatFromEntry(
                     Vector3.Distance(Flat(campusPoint), Flat(pdrEntryCampusPoint)),
                     Time.unscaledTime - pdrOutsideOuterSince,
-                    pdrRetreatDistanceMeters,
+                    entryStartedByArrival ? arrivalEntryRetreatDistanceMeters : pdrRetreatDistanceMeters,
                     pdrRetreatOutsideSeconds))
                 RestoreOutdoorGps($"left {activeBuildingId} handover volume before scanning");
         }

@@ -249,6 +249,59 @@ namespace ARNavB9V2.Vps
             SetMultiSetLocalizerEnabled(false);
         }
 
+        // MultiSet places the map from the AR camera's pose. On the iPhone whose ARKit pose comes 90 degrees turned
+        // about the view axis (see B9ArCameraRollFix), a pose read before the fix runs stands the map on its side
+        // and the route points at the sky. ARKit's world is level, so a map tilted far from it is turned back.
+        private void LateUpdate()
+        {
+            if (indoorHandoverPending || State == TransitionState.IndoorLocalized)
+                LevelActiveMapSpace();
+        }
+
+        private void LevelActiveMapSpace()
+        {
+            Transform mapSpace = ActiveMapSpace;
+            Camera camera = foundation != null ? foundation.ArCamera : null;
+            if (mapSpace == null || camera == null
+                || !TryLevelMapRotation(mapSpace.rotation, camera.transform.forward, out Quaternion correction))
+                return;
+
+            float tiltBefore = Vector3.Angle(mapSpace.up, Vector3.up);
+            Vector3 pivot = camera.transform.position;
+            mapSpace.SetPositionAndRotation(
+                pivot + correction * (mapSpace.position - pivot),
+                correction * mapSpace.rotation);
+            ExperimentDecision?.Invoke(
+                "map_leveled",
+                $"map space tilted {tiltBefore:0}deg from level; turned about the camera view axis to {Vector3.Angle(mapSpace.up, Vector3.up):0}deg");
+        }
+
+        /// <summary>
+        /// The turn about the camera's view axis (a multiple of 90 degrees) that brings a map tilted more than 45 degrees
+        /// back to level; false when the map is already near level or no such turn makes it better.
+        /// </summary>
+        public static bool TryLevelMapRotation(Quaternion mapRotation, Vector3 cameraForward, out Quaternion correction)
+        {
+            correction = Quaternion.identity;
+            Vector3 mapUp = mapRotation * Vector3.up;
+            float tilt = Vector3.Angle(mapUp, Vector3.up);
+            if (tilt < 45f || cameraForward.sqrMagnitude < 1e-6f)
+                return false;
+
+            Vector3 axis = cameraForward.normalized;
+            Vector3 from = Vector3.ProjectOnPlane(mapUp, axis);
+            Vector3 to = Vector3.ProjectOnPlane(Vector3.up, axis);
+            if (from.sqrMagnitude < 1e-4f || to.sqrMagnitude < 1e-4f)
+                return false;
+
+            float rounded = Mathf.Round(Vector3.SignedAngle(from, to, axis) / 90f) * 90f;
+            if (Mathf.Abs(rounded) < 1f)
+                return false;
+
+            correction = Quaternion.AngleAxis(rounded, axis);
+            return Vector3.Angle(correction * mapUp, Vector3.up) < tilt;
+        }
+
         private void Update()
         {
             if (!externalHandoverControl
@@ -764,12 +817,24 @@ namespace ARNavB9V2.Vps
             if (mapSpace == null || camera == null)
                 return false;
 
+            // Heading only: the camera's pitch and roll must not tilt the map. Its roll can also be 90 degrees off
+            // on iPhones whose ARKit pose comes turned (B9ArCameraRollFix), which stood the map and the route up.
+            // The view direction does not change with roll, so the heading is right either way.
+            Vector3 forward = camera.transform.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.01f)
+                return false;
+            Quaternion cameraHeading = Quaternion.LookRotation(forward.normalized, Vector3.up);
+
             Vector3 mapLocalPosition = mapSpace.InverseTransformPoint(
                 estimatedMapWorldPosition);
             Quaternion mapLocalRotation = Quaternion.Inverse(mapSpace.rotation)
                                           * estimatedMapWorldRotation;
-            mapSpace.rotation = camera.transform.rotation
-                                * Quaternion.Inverse(mapLocalRotation);
+            Vector3 mapForward = cameraHeading * Quaternion.Inverse(mapLocalRotation) * Vector3.forward;
+            mapForward.y = 0f;
+            if (mapForward.sqrMagnitude < 0.01f)
+                return false;
+            mapSpace.rotation = Quaternion.LookRotation(mapForward.normalized, Vector3.up);
             Vector3 mappedPosition = mapSpace.TransformPoint(mapLocalPosition);
             mapSpace.position += camera.transform.position - mappedPosition;
             return true;

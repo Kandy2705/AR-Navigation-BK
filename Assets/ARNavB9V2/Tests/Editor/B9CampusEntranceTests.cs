@@ -178,6 +178,20 @@ namespace ARNavB9V2.Tests
         }
 
         [Test]
+        public void TryLevelMapRotation_TurnsAMapStoodOnItsSideBackToLevel()
+        {
+            // Camera looking north, map turned 90 degrees about that view axis (the 13/12 night trial: route at the sky).
+            Quaternion tilted = Quaternion.AngleAxis(90f, Vector3.forward) * Quaternion.Euler(0f, 30f, 0f);
+            Assert.IsTrue(ARNavB9V2.Vps.B9VpsTransitionController.TryLevelMapRotation(tilted, Vector3.forward, out Quaternion correction));
+            Quaternion leveled = correction * tilted;
+            Assert.Less(Vector3.Angle(leveled * Vector3.up, Vector3.up), 0.5f);
+            Assert.AreEqual(30f, leveled.eulerAngles.y, 0.5f, "the heading is kept");
+
+            Assert.IsFalse(ARNavB9V2.Vps.B9VpsTransitionController.TryLevelMapRotation(
+                Quaternion.Euler(8f, 120f, -5f), Vector3.forward, out _), "a near-level map is left alone");
+        }
+
+        [Test]
         public void ShouldRetreatFromEntry_OnlyWhenFarFromTheEntryForAWhile()
         {
             // The 13/12 trial: PDR left the outer volume 0.2 m and 0.4 s after the entry began and went back to GPS.
