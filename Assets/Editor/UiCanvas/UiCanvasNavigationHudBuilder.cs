@@ -30,12 +30,6 @@ namespace Game.Foundation.UI.EditorTools
         public const float MinimapSize = 96f;
         private const float ButtonHeight = 44f;
 
-        /// <summary>The place description shows this many lines at most, then "…".</summary>
-        public const int PlaceInfoMaxLines = 2;
-
-        /// <summary>Height of <see cref="PlaceInfoMaxLines"/> lines at 12 pt with the font's 150% line height.</summary>
-        public const float PlaceInfoMaxHeight = 36f;
-
         public static readonly Color Glass = new Color(0f, 0f, 0f, 0.72f);
         public static readonly Color Warning = UiTheme.Hex("#F27A14");
         public static readonly Color Success = UiTheme.Hex("#1F8554");
@@ -196,18 +190,7 @@ namespace Game.Foundation.UI.EditorTools
             RectTransform chevron = NewRect(field, "Chevron", MiddleRight, new Vector2(-12f, 0f), new Vector2(18f, 18f));
             AddImage(chevron, Icon(UiCanvasPaths.ChevronDownFile), UiTheme.TextSecondary);
 
-            // Introduction and history of the chosen place, as entered on the admin page; hidden when there is none.
-            // Two lines at most, ending in "…", so the panel stays small over the camera: the box is two lines tall and
-            // overflows with an ellipsis; NavigationHudUI also sets maxVisibleLines, which TextMesh Pro does not save.
-            TextMeshProUGUI info = AddText(panel, "PlaceInfo", string.Empty, "Regular", 12f, UiTheme.TextSecondary,
-                TextAlignmentOptions.TopLeft, TopLeft, Vector2.zero, new Vector2(300f, PlaceInfoMaxHeight));
-            Height(info.gameObject, PlaceInfoMaxHeight);
-            info.textWrappingMode = TextWrappingModes.Normal;
-            info.overflowMode = TextOverflowModes.Ellipsis;
-            info.raycastTarget = false;
-            info.gameObject.SetActive(false);
-
-            // Opens the whole description in a popup (it also opens by itself on arrival).
+            // The place's introduction is read in a popup (it also opens by itself on arrival); no text on the panel.
             // Light lavender: the app's accent purple is too dark to read on the dark glass panel.
             Button infoButton = AddLinkButton(panel, "PlaceInfoButton", "Xem thông tin tòa  ›", "SemiBold", 12f, UiTheme.Hex("#B7B5FF"),
                 TopLeft, Vector2.zero, new Vector2(300f, 24f));
@@ -242,7 +225,6 @@ namespace Game.Foundation.UI.EditorTools
             SetReference(hud, "destinationPanel", panel);
             SetReference(hud, "destinationField", fieldButton);
             SetReference(hud, "destinationLabel", label);
-            SetReference(hud, "placeInfoLabel", info);
             SetReference(hud, "placeInfoButton", infoButton);
             SetReference(hud, "startButton", start);
             SetReference(hud, "actionsRow", row.gameObject);

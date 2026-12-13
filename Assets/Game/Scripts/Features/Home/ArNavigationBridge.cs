@@ -30,14 +30,7 @@ namespace Game.Features.Home
         /// <summary>The AR page's "Xóa chỉ đường" was tapped: the navigation scene stops guiding.</summary>
         public static event Action ClearRouteRequested;
 
-        /// <summary>The AR page's scan button was tapped: the navigation scene localizes again with VPS.</summary>
-        public static event Action RescanRequested;
 
-        /// <summary>True while the navigation overlay shows its minimap large in the middle of the screen.</summary>
-        public static bool MinimapExpanded { get; private set; }
-
-        /// <summary>Raised when <see cref="MinimapExpanded"/> changes; the AR page hides its round buttons meanwhile.</summary>
-        public static event Action<bool> MinimapExpandedChanged;
 
         public static void AttachShell()
         {
@@ -85,25 +78,9 @@ namespace Game.Features.Home
             DestinationChanged?.Invoke(value);
         }
 
-        public static void PublishMinimapExpanded(bool expanded)
-        {
-            if (MinimapExpanded == expanded)
-            {
-                return;
-            }
-
-            MinimapExpanded = expanded;
-            MinimapExpandedChanged?.Invoke(expanded);
-        }
-
         public static void RequestClearRoute()
         {
             ClearRouteRequested?.Invoke();
-        }
-
-        public static void RequestRescan()
-        {
-            RescanRequested?.Invoke();
         }
 
         /// <summary>Forgets the state and every listener (tests, and entering Play mode without a domain reload).</summary>
@@ -116,9 +93,6 @@ namespace Game.Features.Home
             VisibilityChanged = null;
             DestinationChanged = null;
             ClearRouteRequested = null;
-            RescanRequested = null;
-            MinimapExpanded = false;
-            MinimapExpandedChanged = null;
         }
     }
 }

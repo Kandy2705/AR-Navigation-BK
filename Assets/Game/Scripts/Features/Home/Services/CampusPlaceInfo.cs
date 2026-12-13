@@ -52,13 +52,15 @@ namespace Game.Features.Home
         /// <summary>The place's description for a picker label, shortened to <see cref="MaxLength"/>; empty when unknown.</summary>
         public static string ForDestination(string choiceLabel)
         {
-            string key = B9CampusDestinationMerger.NormalizeName(PlaceName(choiceLabel));
-            if (string.IsNullOrEmpty(key) || !Descriptions.TryGetValue(key, out string text))
-            {
-                return string.Empty;
-            }
-
+            string text = FullForDestination(choiceLabel);
             return text.Length <= MaxLength ? text : text.Substring(0, MaxLength).TrimEnd() + "…";
+        }
+
+        /// <summary>The place's whole description (for the "Xem thông tin tòa" popup); empty when unknown.</summary>
+        public static string FullForDestination(string choiceLabel)
+        {
+            string key = B9CampusDestinationMerger.NormalizeName(PlaceName(choiceLabel));
+            return !string.IsNullOrEmpty(key) && Descriptions.TryGetValue(key, out string text) ? text : string.Empty;
         }
 
         /// <summary>"[Trong] B9 · B9-104" → "B9"; "[Ngoài] Tòa A2" → "Tòa A2".</summary>

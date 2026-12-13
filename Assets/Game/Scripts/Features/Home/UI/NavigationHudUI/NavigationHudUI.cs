@@ -41,13 +41,7 @@ namespace Game.Features.Home
         [SerializeField] private RectTransform destinationPanel;
         [SerializeField] private Button destinationField;
         [SerializeField] private TMP_Text destinationLabel;
-        [Tooltip("Introduction and history of the selected place from the admin page (campus map): two lines, then \"…\".")]
-        [SerializeField] private TMP_Text placeInfoLabel;
-        [Tooltip("Height of the description's two lines (frame units); a one-line text gets a one-line box.")]
-        [SerializeField] private float placeInfoMaxHeight = 36f;
-        [Tooltip("Lines of the description shown before \"…\" (TextMesh Pro does not save maxVisibleLines, so it is set here).")]
-        [SerializeField] private int placeInfoMaxLines = 2;
-        [Tooltip("\"Xem thông tin tòa\": opens the full description; shown only when the place has one.")]
+        [Tooltip("\"Xem thông tin tòa\": opens the place's introduction and history (admin page) in a popup; shown only when the place has one.")]
         [SerializeField] private Button placeInfoButton;
         [SerializeField] private Button startButton;
         [SerializeField] private GameObject actionsRow;
@@ -97,7 +91,6 @@ namespace Game.Features.Home
         private readonly List<string> versionCodes = new List<string>();
         private IB9NavigationHudModel model;
         private int baseSortingOrder;
-        private string shownPlaceInfo;
         private bool wasArrived;
         private string arrivalPopupShownFor;
 
@@ -152,7 +145,6 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged += OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested += OnClearRouteRequested;
-            ArNavigationBridge.RescanRequested += OnRescanRequested;
             CampusPlaceInfo.Changed += Render;
             OnBridgeChanged();
         }
@@ -161,7 +153,6 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged -= OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested -= OnClearRouteRequested;
-            ArNavigationBridge.RescanRequested -= OnRescanRequested;
             CampusPlaceInfo.Changed -= Render;
         }
 
@@ -251,7 +242,7 @@ namespace Game.Features.Home
                 return;
             }
 
-            string info = CampusPlaceInfo.ForDestination(model.SelectedDestination);
+            string info = CampusPlaceInfo.FullForDestination(model.SelectedDestination);
             if (string.IsNullOrEmpty(info))
             {
                 return;
@@ -350,62 +341,19 @@ namespace Game.Features.Home
         }
 
         /// <summary>
-        /// Shows the selected place's description in at most two lines ending in "…" (set on the label), the box only
-        /// as tall as the text needs.
+        /// "Xem thông tin tòa" shows when the selected place has an introduction on the admin page; the text itself
+        /// is only read in the popup, so the panel over the camera stays small.
         /// </summary>
         private void RenderPlaceInfo()
         {
-            if (placeInfoLabel == null)
-            {
-                return;
-            }
-
-            string info = CampusPlaceInfo.ForDestination(model.SelectedDestination);
-            bool visible = !string.IsNullOrEmpty(info);
-            placeInfoLabel.gameObject.SetActive(visible);
             if (placeInfoButton != null)
             {
-                placeInfoButton.gameObject.SetActive(visible);
-            }
-            if (!visible || info == shownPlaceInfo)
-            {
-                shownPlaceInfo = visible ? info : null;
-                return;
-            }
-
-            shownPlaceInfo = info;
-            placeInfoLabel.maxVisibleLines = placeInfoMaxLines;
-            placeInfoLabel.text = info;
-
-            float width = ((RectTransform)placeInfoLabel.transform).rect.width;
-            float textHeight = width > 0f ? Mathf.Ceil(placeInfoLabel.GetPreferredValues(info, width, 0f).y) : 0f;
-            float boxHeight = textHeight > 0f ? Mathf.Min(textHeight, placeInfoMaxHeight) : placeInfoMaxHeight;
-            var element = placeInfoLabel.GetComponent<LayoutElement>();
-            if (element != null)
-            {
-                element.minHeight = boxHeight;
-                element.preferredHeight = boxHeight;
-            }
-        }
-
-        /// <summary>Height of the description after the last render (frame units); 0 when hidden.</summary>
-        public float PlaceInfoHeight
-        {
-            get
-            {
-                if (placeInfoLabel == null || !placeInfoLabel.gameObject.activeSelf)
-                {
-                    return 0f;
-                }
-
-                var element = placeInfoLabel.GetComponent<LayoutElement>();
-                return element != null ? element.preferredHeight : 0f;
+                placeInfoButton.gameObject.SetActive(!string.IsNullOrEmpty(CampusPlaceInfo.ForDestination(model.SelectedDestination)));
             }
         }
 
         private void RenderMinimap(B9NavigationHudState state)
         {
-            ArNavigationBridge.PublishMinimapExpanded(state.MinimapExpanded);
             Texture texture = model.MinimapTexture;
             minimapImage.texture = texture;
             minimapImage.color = texture != null ? Color.white : UiTheme.Surface;
@@ -524,11 +472,6 @@ namespace Game.Features.Home
         private void OnClearRouteRequested()
         {
             model?.CancelNavigation();
-        }
-
-        private void OnRescanRequested()
-        {
-            model?.RetryVps();
         }
     }
 }

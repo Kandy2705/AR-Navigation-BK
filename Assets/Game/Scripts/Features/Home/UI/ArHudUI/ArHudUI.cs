@@ -21,8 +21,6 @@ namespace Game.Features.Home
         [SerializeField] private Button menuButton;
         [SerializeField] private Button clearRouteButton;
         [SerializeField] private Button searchBar;
-        [SerializeField] private Button searchButton;
-        [SerializeField] private Button scanButton;
         [SerializeField] private TMP_Text searchLabel;
         [SerializeField] private TMP_Text promptLabel;
         [SerializeField] private UiBusyOverlay busy;
@@ -41,21 +39,10 @@ namespace Game.Features.Home
             menuButton.onClick.AddListener(OpenHistory);
             clearRouteButton.onClick.AddListener(ClearRoute);
             searchBar.onClick.AddListener(OpenChat);
-            if (searchButton != null)
-            {
-                searchButton.onClick.AddListener(OpenChat);
-            }
-
-            if (scanButton != null)
-            {
-                scanButton.onClick.AddListener(ArNavigationBridge.RequestRescan);
-            }
 
             // The guidance overlay in the navigation scene reports the route here and hides while this page is away.
             Hidden += OnPageHidden;
             ArNavigationBridge.DestinationChanged += OnNavigationDestination;
-            ArNavigationBridge.MinimapExpandedChanged += ShowRoundButtons;
-            ShowRoundButtons(ArNavigationBridge.MinimapExpanded);
             ArNavigationBridge.AttachShell();
             Destination = ArNavigationBridge.Destination;
             Render();
@@ -65,22 +52,7 @@ namespace Game.Features.Home
         {
             Hidden -= OnPageHidden;
             ArNavigationBridge.DestinationChanged -= OnNavigationDestination;
-            ArNavigationBridge.MinimapExpandedChanged -= ShowRoundButtons;
             ArNavigationBridge.DetachShell();
-        }
-
-        /// <summary>The search and scan buttons sit under the minimap; while it is shown large they would cover it.</summary>
-        private void ShowRoundButtons(bool minimapExpanded)
-        {
-            if (searchButton != null)
-            {
-                searchButton.gameObject.SetActive(!minimapExpanded);
-            }
-
-            if (scanButton != null)
-            {
-                scanButton.gameObject.SetActive(!minimapExpanded);
-            }
         }
 
         protected override void OnShow()
