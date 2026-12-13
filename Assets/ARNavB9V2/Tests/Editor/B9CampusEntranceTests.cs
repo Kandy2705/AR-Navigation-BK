@@ -178,6 +178,19 @@ namespace ARNavB9V2.Tests
         }
 
         [Test]
+        public void ChooseTargetIndex_PrefersAReachableGateOverACloserUnreachableOne()
+        {
+            // 20 m in a straight line but off the NavMesh, against a walked 85 m path: the walked one wins.
+            float unreachable = B9OutdoorRouteController.UnreachablePenaltyMeters + 20f;
+            Assert.AreEqual(1, B9OutdoorRouteController.ChooseTargetIndex(new[] { unreachable, 85f }, -1, 5f));
+            Assert.AreEqual(1, B9OutdoorRouteController.ChooseTargetIndex(new[] { unreachable, 85f }, 0, 5f),
+                "the margin does not keep an unreachable gate");
+            Assert.AreEqual(0, B9OutdoorRouteController.ChooseTargetIndex(
+                new[] { unreachable, B9OutdoorRouteController.UnreachablePenaltyMeters + 60f }, -1, 5f),
+                "with no reachable gate the nearest in a straight line is used");
+        }
+
+        [Test]
         public void ChooseTargetIndex_PicksTheNearestAndOnlySwitchesForAClearlyNearerGate()
         {
             Assert.AreEqual(1, B9OutdoorRouteController.ChooseTargetIndex(new[] { 80f, 30f, 55f }, -1, 5f));

@@ -37,6 +37,19 @@ namespace ARNavB9V2.Outdoor
         /// </summary>
         public const float TargetSwitchMarginMeters = 5f;
 
+        /// <summary>
+        /// Added to the straight-line distance of an entrance or gate the NavMesh cannot reach, so any reachable one
+        /// wins: a straight line is always shorter than a walked path and would otherwise pick an unreachable door,
+        /// whose route then fails and is drawn as one straight line through the buildings.
+        /// </summary>
+        public const float UnreachablePenaltyMeters = 100000f;
+
+        /// <summary>
+        /// When the destination is further than the usual sample radius from the NavMesh, the route goes to the
+        /// nearest walkable point within this distance and ends with a short straight segment to the door.
+        /// </summary>
+        public const float FarDestinationSampleMeters = 40f;
+
         private B9CampusDestinationCatalog authoredCampusDestinations;
         [SerializeField] private List<B9OutdoorDestinationAnchor> destinationAnchors =
             new List<B9OutdoorDestinationAnchor>();
@@ -533,24 +546,18 @@ namespace ARNavB9V2.Outdoor
                 : maximumStartSampleRadiusMeters;
 
             NavMeshQueryFilter schoolGroundFilter = GetSchoolGroundFilter();
-            if (!NavMesh.SamplePosition(
-                    userPosition,
-                    out NavMeshHit startHit,
-                    startSampleRadius,
-                    schoolGroundFilter)
-                || !NavMesh.SamplePosition(
-                    destination.position,
-                    out NavMeshHit endHit,
-                    Mathf.Max(entranceSampleRadiusMeters, DestinationArrivalRadius + 3f),
-                    schoolGroundFilter)
-                || !NavMesh.CalculatePath(
-                    startHit.position,
-                    endHit.position,
-                    schoolGroundFilter,
-                    navMeshPath)
-                || navMeshPath.status != NavMeshPathStatus.PathComplete
-                || navMeshPath.corners == null
-                || navMeshPath.corners.Length < 2)
+            bool hasStart = NavMesh.SamplePosition(
+                userPosition,
+                out NavMeshHit startHit,
+                startSampleRadius,
+                schoolGroundFilter);
+            // A door a little off the baked walkways still gets a walked route: first near the door, then to the
+            // nearest walkable point further out, ending with a short straight segment to the door.
+            if (!hasStart
+                || (!TryPathTo(startHit.position, destination.position,
+                        Mathf.Max(entranceSampleRadiusMeters, DestinationArrivalRadius + 3f), schoolGroundFilter)
+                    && !TryPathTo(startHit.position, destination.position,
+                        FarDestinationSampleMeters, schoolGroundFilter)))
             {
                 if (IsB10Destination)
                     return SetDirectB10Guide(successState, destination);
@@ -762,7 +769,7 @@ namespace ARNavB9V2.Outdoor
                     continue;
                 }
 
-                distances[i] = Vector2.Distance(
+                distances[i] = UnreachablePenaltyMeters + Vector2.Distance(
                     new Vector2(start.x, start.z),
                     new Vector2(point.position.x, point.position.z));
                 if (hasSampledStart
@@ -871,7 +878,7 @@ namespace ARNavB9V2.Outdoor
             for (int i = 0; i < b10Entrances.Entrances.Count; i++)
             {
                 Transform candidate = b10Entrances.Entrances[i];
-                float distance = Vector3.Distance(start, candidate.position);
+                float distance = UnreachablePenaltyMeters + Vector3.Distance(start, candidate.position);
                 if (hasSampledStart
                     && NavMesh.SamplePosition(
                         candidate.position,
@@ -898,6 +905,16 @@ namespace ARNavB9V2.Outdoor
             }
 
             return entrance != null;
+        }
+
+        /// <summary>Complete NavMesh path (into <see cref="navMeshPath"/>) from a walkable start to the walkable point nearest the target.</summary>
+        private bool TryPathTo(Vector3 walkableStart, Vector3 target, float targetSampleRadius, NavMeshQueryFilter filter)
+        {
+            return NavMesh.SamplePosition(target, out NavMeshHit endHit, targetSampleRadius, filter)
+                   && NavMesh.CalculatePath(walkableStart, endHit.position, filter, navMeshPath)
+                   && navMeshPath.status == NavMeshPathStatus.PathComplete
+                   && navMeshPath.corners != null
+                   && navMeshPath.corners.Length >= 2;
         }
 
         private bool SetDirectB10Guide(RouteState successState, Transform destination)
