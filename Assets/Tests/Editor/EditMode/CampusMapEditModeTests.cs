@@ -41,7 +41,7 @@ namespace TestAR.Tests.Editor.EditMode
             + "\"originAltitude\":12.5,\"radiusMeters\":null,\"buildingCount\":1},"
             + "{\"id\":\"cs3\",\"name\":\"Chưa định vị\",\"originLatitude\":null,\"originLongitude\":null}"
             + "],\"buildings\":["
-            + "{\"id\":\"a4-id\",\"name\":\"Tòa A4\",\"content\":null,\"campusId\":\"cs1\",\"latitude\":10.7743,\"longitude\":106.6609,"
+            + "{\"id\":\"a4-id\",\"name\":\"Tòa A9\",\"content\":null,\"campusId\":\"cs1\",\"latitude\":10.7743,\"longitude\":106.6609,"
             + "\"entrances\":["
             + "{\"id\":\"g2\",\"buildingId\":\"a4-id\",\"name\":\"Cổng 2\",\"latitude\":10.7742,\"longitude\":106.6609,\"isPrimary\":false,\"sortOrder\":2},"
             + "{\"id\":\"g1\",\"buildingId\":\"a4-id\",\"name\":\"Cổng chính\",\"latitude\":10.7743,\"longitude\":106.6608,\"isPrimary\":true,\"sortOrder\":1},"
@@ -130,7 +130,7 @@ namespace TestAR.Tests.Editor.EditMode
             Assert.AreEqual(12.5d, map.Campuses[1].OriginAltitude, 1e-9);
             Assert.AreEqual(0d, map.Campuses[1].RadiusMeters);
 
-            CollectionAssert.AreEqual(new[] { "Tòa A4", "Tòa H1", "Tòa C5" }, map.Places.Select(p => p.Name).ToArray());
+            CollectionAssert.AreEqual(new[] { "Tòa A9", "Tòa H1", "Tòa C5" }, map.Places.Select(p => p.Name).ToArray());
             B9RemoteCampusPlace a4 = map.Places[0];
             Assert.AreEqual("cs1", a4.CampusId);
             Assert.AreEqual(3, a4.Entrances.Count);
@@ -165,7 +165,7 @@ namespace TestAR.Tests.Editor.EditMode
                 B9CampusDestinationMerger.Result result =
                     B9CampusDestinationSync.Apply(route, null, campusMap.Places, campusMap.Campuses);
 
-                CollectionAssert.AreEqual(new[] { "Tòa A4", "Tòa C5" }, result.Added.Select(d => d.DisplayName).ToArray(),
+                CollectionAssert.AreEqual(new[] { "Tòa A9", "Tòa C5" }, result.Added.Select(d => d.DisplayName).ToArray(),
                     "Tòa H1 belongs to the other campus; Tòa C5 has no campus and lies on this one");
                 Assert.AreEqual(1, result.OtherCampus);
                 Assert.AreEqual(1, result.OffCampus);
@@ -179,7 +179,7 @@ namespace TestAR.Tests.Editor.EditMode
 
                 Assert.IsTrue(route.SetOutdoorDestination("CM-a4-id"));
                 Assert.AreEqual("Cổng chính", route.SelectedTargetName, "the primary gate until there is a GPS fix");
-                Assert.AreEqual("Tòa A4 · Cổng chính", route.SelectedDestinationName);
+                Assert.AreEqual("Tòa A9 · Cổng chính", route.SelectedDestinationName);
             }
             finally
             {
