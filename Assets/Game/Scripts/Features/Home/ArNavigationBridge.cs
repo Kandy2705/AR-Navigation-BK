@@ -33,6 +33,12 @@ namespace Game.Features.Home
         /// <summary>The AR page's scan button was tapped: the navigation scene localizes again with VPS.</summary>
         public static event Action RescanRequested;
 
+        /// <summary>True while the navigation overlay shows its minimap large in the middle of the screen.</summary>
+        public static bool MinimapExpanded { get; private set; }
+
+        /// <summary>Raised when <see cref="MinimapExpanded"/> changes; the AR page hides its round buttons meanwhile.</summary>
+        public static event Action<bool> MinimapExpandedChanged;
+
         public static void AttachShell()
         {
             if (ShellAttached)
@@ -79,6 +85,17 @@ namespace Game.Features.Home
             DestinationChanged?.Invoke(value);
         }
 
+        public static void PublishMinimapExpanded(bool expanded)
+        {
+            if (MinimapExpanded == expanded)
+            {
+                return;
+            }
+
+            MinimapExpanded = expanded;
+            MinimapExpandedChanged?.Invoke(expanded);
+        }
+
         public static void RequestClearRoute()
         {
             ClearRouteRequested?.Invoke();
@@ -100,6 +117,8 @@ namespace Game.Features.Home
             DestinationChanged = null;
             ClearRouteRequested = null;
             RescanRequested = null;
+            MinimapExpanded = false;
+            MinimapExpandedChanged = null;
         }
     }
 }

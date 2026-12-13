@@ -405,6 +405,7 @@ namespace Game.Features.Home
 
         private void RenderMinimap(B9NavigationHudState state)
         {
+            ArNavigationBridge.PublishMinimapExpanded(state.MinimapExpanded);
             Texture texture = model.MinimapTexture;
             minimapImage.texture = texture;
             minimapImage.color = texture != null ? Color.white : UiTheme.Surface;

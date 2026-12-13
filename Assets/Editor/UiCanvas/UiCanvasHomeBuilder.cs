@@ -17,6 +17,13 @@ namespace Game.Foundation.UI.EditorTools
     /// </summary>
     public static class UiCanvasHomeBuilder
     {
+        /// <summary>Distance from the right edge to the minimap's centre line (16 margin + half of the 96 minimap).</summary>
+        private const float ArButtonsCenterFromRight = UiCanvasListKit.SideMargin + UiCanvasNavigationHudBuilder.MinimapSize * 0.5f;
+
+        /// <summary>Top of the search button: under the minimap and its "CHẠM XEM TỔNG QUAN" hint.</summary>
+        private const float ArButtonsTop = UiCanvasNavigationHudBuilder.ShellTop + UiCanvasNavigationHudBuilder.CardHeight + 12f
+                                           + UiCanvasNavigationHudBuilder.MinimapSize + 32f;
+
         public const string ArHudName = "ArHudUI";
         public const string HistoryName = "HistoryUI";
         public const string ChatName = "ChatUI";
@@ -102,15 +109,16 @@ namespace Game.Foundation.UI.EditorTools
             barLabel.textWrappingMode = TextWrappingModes.NoWrap;
             barLabel.overflowMode = TextOverflowModes.Ellipsis;
 
-            // Round buttons on the right, as in the Figma design: search (purple) above the VPS scan (white). They sit
-            // above the navigation overlay's destination panel ("Điểm đến" row), which shares the bottom of the screen.
-            Vector2 bottomRight = new Vector2(1f, 0f);
-            Button searchButton = AddIconButton(content, "SearchButton", LoadSprite(UiCanvasPaths.CircleSprite), bottomRight,
-                new Vector2(-25f, 295f), new Vector2(42f, 42f), new Vector2(42f, 42f), UiTheme.Accent);
+            // Round buttons on the right, as in the Figma design: search (purple) above the VPS scan (white). They hang
+            // in a column under the navigation overlay's minimap (same centre line), measured from the top like the
+            // minimap, so the destination panel at the bottom (taller with the place description) never covers them.
+            Vector2 topRight = new Vector2(1f, 1f);
+            Button searchButton = AddIconButton(content, "SearchButton", LoadSprite(UiCanvasPaths.CircleSprite), topRight,
+                new Vector2(-(ArButtonsCenterFromRight - 21f), -ArButtonsTop), new Vector2(42f, 42f), new Vector2(42f, 42f), UiTheme.Accent);
             RectTransform glass = NewRect(searchButton.transform, "Glass", Middle, Vector2.zero, new Vector2(20f, 20f));
             AddImage(glass, LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.SearchGlassFile)), Color.white).preserveAspect = true;
             Button scanButton = AddIconButton(content, "ScanButton", LoadSprite(UiCanvasPaths.CommonArt(UiCanvasPaths.ScanButtonFile)),
-                bottomRight, new Vector2(-26f, 245f), new Vector2(40f, 40f), new Vector2(40f, 40f), Color.white);
+                topRight, new Vector2(-(ArButtonsCenterFromRight - 20f), -(ArButtonsTop + 42f + 10f)), new Vector2(40f, 40f), new Vector2(40f, 40f), Color.white);
 
             UiBusyOverlay busy = AddBusyOverlay(page.transform);
 

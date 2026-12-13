@@ -54,6 +54,8 @@ namespace Game.Features.Home
             // The guidance overlay in the navigation scene reports the route here and hides while this page is away.
             Hidden += OnPageHidden;
             ArNavigationBridge.DestinationChanged += OnNavigationDestination;
+            ArNavigationBridge.MinimapExpandedChanged += ShowRoundButtons;
+            ShowRoundButtons(ArNavigationBridge.MinimapExpanded);
             ArNavigationBridge.AttachShell();
             Destination = ArNavigationBridge.Destination;
             Render();
@@ -63,7 +65,22 @@ namespace Game.Features.Home
         {
             Hidden -= OnPageHidden;
             ArNavigationBridge.DestinationChanged -= OnNavigationDestination;
+            ArNavigationBridge.MinimapExpandedChanged -= ShowRoundButtons;
             ArNavigationBridge.DetachShell();
+        }
+
+        /// <summary>The search and scan buttons sit under the minimap; while it is shown large they would cover it.</summary>
+        private void ShowRoundButtons(bool minimapExpanded)
+        {
+            if (searchButton != null)
+            {
+                searchButton.gameObject.SetActive(!minimapExpanded);
+            }
+
+            if (scanButton != null)
+            {
+                scanButton.gameObject.SetActive(!minimapExpanded);
+            }
         }
 
         protected override void OnShow()

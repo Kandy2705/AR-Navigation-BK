@@ -25,9 +25,9 @@ namespace Game.Foundation.UI.EditorTools
         private const int MinimapMaskPixels = 512;
 
         public const float CardHeight = 92f;
-        private const float ShellTop = 104f;
+        public const float ShellTop = 104f;
         private const float ShellBottom = 124f;
-        private const float MinimapSize = 96f;
+        public const float MinimapSize = 96f;
         private const float ButtonHeight = 44f;
 
         /// <summary>The place description shows this many lines at most, then "…".</summary>
@@ -208,7 +208,8 @@ namespace Game.Foundation.UI.EditorTools
             info.gameObject.SetActive(false);
 
             // Opens the whole description in a popup (it also opens by itself on arrival).
-            Button infoButton = AddLinkButton(panel, "PlaceInfoButton", "Xem thông tin tòa  ›", "SemiBold", 12f, UiTheme.Accent,
+            // Light lavender: the app's accent purple is too dark to read on the dark glass panel.
+            Button infoButton = AddLinkButton(panel, "PlaceInfoButton", "Xem thông tin tòa  ›", "SemiBold", 12f, UiTheme.Hex("#B7B5FF"),
                 TopLeft, Vector2.zero, new Vector2(300f, 24f));
             Height(infoButton.gameObject, 24f);
             TextMeshProUGUI infoButtonLabel = infoButton.GetComponentInChildren<TextMeshProUGUI>();
