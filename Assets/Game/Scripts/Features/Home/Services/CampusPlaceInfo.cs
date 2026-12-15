@@ -17,6 +17,8 @@ namespace Game.Features.Home
         public const int MaxLength = 600;
 
         private static readonly Dictionary<string, string> Descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> BuildingIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> BuildingNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Raised after <see cref="Update"/> so the overlay can redraw the selected place.</summary>
         public static event Action Changed;
@@ -26,11 +28,19 @@ namespace Game.Features.Home
         public static void Update(IReadOnlyList<B9RemoteCampusPlace> places)
         {
             Descriptions.Clear();
+            BuildingIds.Clear();
+            BuildingNames.Clear();
             if (places != null)
             {
                 foreach (B9RemoteCampusPlace place in places)
                 {
                     string key = B9CampusDestinationMerger.NormalizeName(place.Name);
+                    if (!string.IsNullOrEmpty(key) && !string.IsNullOrWhiteSpace(place.Id) && !BuildingIds.ContainsKey(key))
+                    {
+                        BuildingIds[key] = place.Id.Trim();
+                        BuildingNames[place.Id.Trim()] = place.Name.Trim();
+                    }
+
                     string text = place.Description?.Trim();
                     if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(text))
                     {
@@ -46,6 +56,8 @@ namespace Game.Features.Home
         public static void Reset()
         {
             Descriptions.Clear();
+            BuildingIds.Clear();
+            BuildingNames.Clear();
             Changed = null;
         }
 
@@ -61,6 +73,22 @@ namespace Game.Features.Home
         {
             string key = B9CampusDestinationMerger.NormalizeName(PlaceName(choiceLabel));
             return !string.IsNullOrEmpty(key) && Descriptions.TryGetValue(key, out string text) ? text : string.Empty;
+        }
+
+        /// <summary>
+        /// The campus management system's id of the building a picker label belongs to ("[Trong] B9 · B9-104" → the id
+        /// of "Tòa B9"); null when the campus map has not loaded or does not list it.
+        /// </summary>
+        public static string BuildingIdForDestination(string choiceLabel)
+        {
+            string key = B9CampusDestinationMerger.NormalizeName(PlaceName(choiceLabel));
+            return !string.IsNullOrEmpty(key) && BuildingIds.TryGetValue(key, out string id) ? id : null;
+        }
+
+        /// <summary>The name the campus map gives a building id; null when unknown.</summary>
+        public static string BuildingName(string buildingId)
+        {
+            return !string.IsNullOrWhiteSpace(buildingId) && BuildingNames.TryGetValue(buildingId.Trim(), out string name) ? name : null;
         }
 
         /// <summary>"[Trong] B9 · B9-104" → "B9"; "[Ngoài] Tòa A2" → "Tòa A2".</summary>

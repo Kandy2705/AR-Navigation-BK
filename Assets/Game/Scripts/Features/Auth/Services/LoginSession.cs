@@ -19,6 +19,8 @@ namespace Game.Features.Auth
         /// <param name="password">Ignored; kept so existing callers and tests need no change.</param>
         public static void Start(LoginRes login, string password)
         {
+            // Signing in from guest mode returns to the normal flow.
+            AppSession.LeaveGuestMode();
             RestClient.DefaultRequestHeaders["Authorization"] = "Bearer " + login.accessToken;
             PlayerPrefs.DeleteKey(LegacyPasswordKey);
             PlayerPrefs.SetString(RefreshTokenKey, login.refreshToken ?? string.Empty);

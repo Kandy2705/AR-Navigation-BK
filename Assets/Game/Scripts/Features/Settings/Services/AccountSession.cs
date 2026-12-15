@@ -25,6 +25,7 @@ namespace Game.Features.Settings
             RestClient.DefaultRequestHeaders.Remove("Authorization");
             ChatState.Clear();
             AuthFlow.Clear();
+            AppSession.LeaveGuestMode();
         }
 
         /// <summary>

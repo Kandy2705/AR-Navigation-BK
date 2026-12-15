@@ -45,6 +45,26 @@ namespace Game.Foundation.UI.EditorTools
             Debug.Log("[UiCanvas] Auth prefabs built");
         }
 
+        /// <summary>
+        /// Rebuilds only the login screen (guest mode added "Tiếp tục không cần đăng nhập"); the other auth prefabs keep
+        /// their fileIDs.
+        /// </summary>
+        [MenuItem("Tools/UI Canvas/Build Login Screen")]
+        public static void BuildLoginOnly()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogError("[UiCanvas] Stop Play mode before building the login screen.");
+                return;
+            }
+
+            EnsureStatusOverlay();
+            BuildLogin();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[UiCanvas] Login prefab built");
+        }
+
         /// <summary>Builds the shared success card unless it already exists (the register screens need it too).</summary>
         public static void EnsureStatusOverlay()
         {
@@ -80,6 +100,9 @@ namespace Game.Foundation.UI.EditorTools
                 TopCenter, new Vector2(0f, -489.5f), new Vector2(200f, 24f));
             Button login = AddPillButton(content, "LoginButton", "Đăng nhập", UiTheme.Primary,
                 BottomCenter, new Vector2(0f, ButtonBottomMargin), ButtonWidth);
+            // Guest mode, just above the sign-in button.
+            Button guest = AddLinkButton(content, "GuestButton", LoginUI.GuestLabel, "Medium", 14f, UiTheme.TextBody,
+                BottomCenter, new Vector2(0f, ButtonBottomMargin + UiTheme.PillHeight + 8f), new Vector2(ButtonWidth, 40f));
 
             UiStatusOverlay overlay = AddOverlay(page.transform);
 
@@ -91,6 +114,7 @@ namespace Game.Foundation.UI.EditorTools
             SetReference(page, "loginButton", login);
             SetReference(page, "errorLabel", error);
             SetReference(page, "successOverlay", overlay);
+            SetReference(page, "guestButton", guest);
             SavePrefab(page.gameObject, LoginName);
         }
 
