@@ -13,6 +13,7 @@ namespace Game.Features.Auth
         public const string FailedMessage = "Email hoặc mật khẩu không đúng";
         public const string SuccessTitle = "Đăng nhập thành công!";
         public const string SuccessMessage = "Vui lòng chờ....\nBạn sẽ được chuyển qua trang chủ.";
+        public const string GuestLabel = "Tiếp tục không cần đăng nhập";
 
         [SerializeField] private Button backButton;
         [SerializeField] private UiTextField emailField;
@@ -22,6 +23,8 @@ namespace Game.Features.Auth
         [SerializeField] private Button loginButton;
         [SerializeField] private TMP_Text errorLabel;
         [SerializeField] private UiStatusOverlay successOverlay;
+        [Tooltip("\"Tiếp tục không cần đăng nhập\": opens the app in guest mode (search, navigation, assistant, events, feedback).")]
+        [SerializeField] private Button guestButton;
         [SerializeField, Min(0f)] private float successSeconds = 2f;
 
         private ILoginApi api;
@@ -42,6 +45,28 @@ namespace Game.Features.Auth
             backButton.onClick.AddListener(GoBack);
             forgotButton.onClick.AddListener(OpenForgotPassword);
             loginButton.onClick.AddListener(HandleLogin);
+            if (guestButton != null)
+            {
+                guestButton.onClick.AddListener(ContinueAsGuest);
+            }
+        }
+
+        /// <summary>Guest mode: the AR home page without an account; account screens ask the guest to sign in.</summary>
+        public void ContinueAsGuest()
+        {
+            if (busy)
+            {
+                return;
+            }
+
+            AppSession.EnterGuestMode();
+            if (Navigation != null && Navigation.HasRoute(PageID.ARPage))
+            {
+                Navigation.ResetTo(PageID.ARPage);
+                return;
+            }
+
+            Debug.Log("[LoginUI] ARPage screen is not available.");
         }
 
         protected override void OnShow()

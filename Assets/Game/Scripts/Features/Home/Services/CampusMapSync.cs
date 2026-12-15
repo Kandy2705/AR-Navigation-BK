@@ -14,6 +14,8 @@ namespace Game.Features.Home
     {
         public static void Run(CampusMapApi api = null)
         {
+            // Upcoming events are shown in the place popup next to the campus map's descriptions.
+            Game.Features.Events.CampusEventCache.Refresh();
             (api ?? new CampusMapApi()).LoadMap(
                 map => Apply(map),
                 error => Debug.LogWarning("[CampusMapSync] Campus map not loaded, keeping the built-in destinations: " + error));

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using ARNavB9V2.UI;
+using Game.Features.Events;
+using Game.Features.Telemetry;
 using Game.Foundation.UI;
 using TMPro;
 using UnityEngine;
@@ -18,6 +20,12 @@ namespace Game.Features.Home
     {
         public const string PickerTitle = "Chọn điểm đến";
         public const string NoDestinationLabel = "Chọn điểm đến";
+
+        /// <summary>A destination asked for by an app page that the list still does not offer after this long is dropped.</summary>
+        public const float PendingNavigationTimeoutSeconds = 30f;
+
+        /// <summary>How often the camera position is sampled for the walked distance of a trip.</summary>
+        private const float DistanceSampleSeconds = 0.2f;
 
         [Tooltip("HUD logic in the navigation scene. Found at start when empty.")]
         [SerializeField] private B9NavigationHud hud;
@@ -93,6 +101,7 @@ namespace Game.Features.Home
         private int baseSortingOrder;
         private bool wasArrived;
         private string arrivalPopupShownFor;
+        private float nextDistanceSample;
 
         public IB9NavigationHudModel Model => model;
 
@@ -106,7 +115,7 @@ namespace Game.Features.Home
             minimapButton.onClick.AddListener(() => model?.ToggleMinimap());
             destinationField.onClick.AddListener(OpenPicker);
             startButton.onClick.AddListener(StartOrPick);
-            cancelButton.onClick.AddListener(() => model?.CancelNavigation());
+            cancelButton.onClick.AddListener(CancelRoute);
             exitButton.onClick.AddListener(() => model?.ExitBuilding());
             markerButton.onClick.AddListener(() => model?.AddResearchMarker());
             trialButton.onClick.AddListener(() => model?.ToggleTrial());
@@ -133,6 +142,7 @@ namespace Game.Features.Home
         private void Update()
         {
             UpdateSorting();
+            SampleWalkedDistance();
         }
 
         /// <summary>True while the destination picker or the research panel covers the screen.</summary>
@@ -145,7 +155,9 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged += OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested += OnClearRouteRequested;
+            ArNavigationBridge.NavigationRequested += ConsumePendingNavigation;
             CampusPlaceInfo.Changed += Render;
+            CampusEventCache.Changed += Render;
             OnBridgeChanged();
         }
 
@@ -153,7 +165,10 @@ namespace Game.Features.Home
         {
             ArNavigationBridge.VisibilityChanged -= OnBridgeChanged;
             ArNavigationBridge.ClearRouteRequested -= OnClearRouteRequested;
+            ArNavigationBridge.NavigationRequested -= ConsumePendingNavigation;
             CampusPlaceInfo.Changed -= Render;
+            CampusEventCache.Changed -= Render;
+            ArNavigationBridge.SetHudOverlayOpen(false);
         }
 
         private void Start()
@@ -218,7 +233,40 @@ namespace Game.Features.Home
                 return;
             }
 
+            // The trip is opened before the command, so a refresh it causes cannot close it with a stale state.
+            TrackStart(model.SelectedDestination);
             model.StartNavigation();
+        }
+
+        /// <summary>
+        /// Guides to <paramref name="choice"/> for an app page (route history, events, place search): selects it, or
+        /// starts again when it is already selected. False when the list does not offer it.
+        /// </summary>
+        public bool StartTo(string choice)
+        {
+            if (model == null || !Offers(choice))
+            {
+                return false;
+            }
+
+            TrackStart(choice);
+            if (string.Equals(choice, model.SelectedDestination, System.StringComparison.Ordinal))
+            {
+                model.StartNavigation();
+            }
+            else
+            {
+                model.SelectDestination(choice);
+            }
+
+            return true;
+        }
+
+        /// <summary>"Hủy" here or "Xóa chỉ đường" on the AR page: the trip ends unfinished.</summary>
+        public void CancelRoute()
+        {
+            NavigationTelemetry.Tracker.Cancel();
+            model?.CancelNavigation();
         }
 
         public void OpenResearch()
@@ -242,7 +290,7 @@ namespace Game.Features.Home
                 return;
             }
 
-            string info = CampusPlaceInfo.FullForDestination(model.SelectedDestination);
+            string info = PlaceInfoText(model.SelectedDestination);
             if (string.IsNullOrEmpty(info))
             {
                 return;
@@ -277,7 +325,7 @@ namespace Game.Features.Home
             bool arrived = state.Arrived;
             string destination = model.SelectedDestination;
             if (arrived && !wasArrived && destination != arrivalPopupShownFor
-                && !string.IsNullOrEmpty(CampusPlaceInfo.ForDestination(destination)) && IsShown && !OverlayOpen)
+                && HasPlaceInfo(destination) && IsShown && !OverlayOpen)
             {
                 arrivalPopupShownFor = destination;
                 OpenPlaceInfo();
@@ -302,9 +350,16 @@ namespace Game.Features.Home
             var column = new UiPickerSheet.Column { Options = options, Selected = Mathf.Max(0, options.IndexOf(model.SelectedDestination)) };
             picker.Show(PickerTitle, new List<UiPickerSheet.Column> { column }, picked =>
             {
-                if (picked.Length > 0 && picked[0] >= 0 && picked[0] < options.Count)
+                if (picked.Length > 0 && picked[0] >= 0 && picked[0] < options.Count && model != null)
                 {
-                    model?.SelectDestination(options[picked[0]]);
+                    string choice = options[picked[0]];
+                    // Picking the destination already selected changes nothing; another one starts a new trip.
+                    if (!string.Equals(choice, model.SelectedDestination, System.StringComparison.Ordinal))
+                    {
+                        TrackStart(choice);
+                    }
+
+                    model.SelectDestination(choice);
                 }
             });
             UpdateSorting();
@@ -336,8 +391,116 @@ namespace Game.Features.Home
 
             RenderMinimap(state);
             RenderResearch(state);
+            TrackArrival(state);
             ShowPlaceInfoOnArrival(state);
             ArNavigationBridge.PublishDestination(state.CancelVisible ? state.ActiveDestination : string.Empty);
+            ArNavigationBridge.PublishDestinationChoices(model.DestinationChoices);
+            ConsumePendingNavigation();
+        }
+
+        /// <summary>
+        /// The popup's text: the place's introduction from the admin page, then its upcoming events (with "Đang diễn ra"
+        /// for those running now). Empty when there is neither.
+        /// </summary>
+        public static string PlaceInfoText(string choice)
+        {
+            string info = CampusPlaceInfo.FullForDestination(choice);
+            List<CampusEvent> events = CampusEventCache.ForBuilding(
+                CampusPlaceInfo.BuildingIdForDestination(choice), CampusPlaceInfo.PlaceName(choice));
+            string section = CampusEventFormat.Section(events);
+            if (string.IsNullOrEmpty(section))
+            {
+                return info;
+            }
+
+            return string.IsNullOrEmpty(info) ? section : info + "\n\n" + section;
+        }
+
+        private static bool HasPlaceInfo(string choice)
+        {
+            return !string.IsNullOrEmpty(PlaceInfoText(choice));
+        }
+
+        private bool Offers(string choice)
+        {
+            if (model == null || string.IsNullOrWhiteSpace(choice))
+            {
+                return false;
+            }
+
+            foreach (string offered in model.DestinationChoices)
+            {
+                if (string.Equals(offered, choice, System.StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Starts a trip an app page asked for once the destination list offers it; stale requests are dropped.</summary>
+        private void ConsumePendingNavigation()
+        {
+            string pending = ArNavigationBridge.PendingNavigation;
+            if (pending == null || model == null)
+            {
+                return;
+            }
+
+            if (Offers(pending))
+            {
+                ArNavigationBridge.TakePendingNavigation();
+                StartTo(pending);
+            }
+            else if (ArNavigationBridge.PendingNavigationAge > PendingNavigationTimeoutSeconds)
+            {
+                ArNavigationBridge.TakePendingNavigation();
+                Debug.LogWarning("[NavigationHudUI] " + pending + " is not in the destination list; the request was dropped.");
+            }
+        }
+
+        private static void TrackStart(string choice)
+        {
+            if (string.IsNullOrWhiteSpace(choice))
+            {
+                return;
+            }
+
+            NavigationTelemetry.Tracker.Start(
+                DestinationChoices.DisplayName(choice),
+                CampusPlaceInfo.BuildingIdForDestination(choice),
+                null);
+        }
+
+        /// <summary>Ends the running trip on arrival and tells the app shell (which may then offer the feedback form).</summary>
+        private static void TrackArrival(B9NavigationHudState state)
+        {
+            NavigationSessionTracker tracker = NavigationTelemetry.Tracker;
+            bool wasActive = tracker.Active;
+            string destination = tracker.DestinationName;
+            string buildingId = tracker.BuildingId;
+            tracker.UpdateArrived(state.Arrived);
+            if (wasActive && !tracker.Active)
+            {
+                ArNavigationBridge.ReportArrival(destination, buildingId);
+            }
+        }
+
+        private void SampleWalkedDistance()
+        {
+            NavigationSessionTracker tracker = NavigationTelemetry.Tracker;
+            if (!tracker.Active || Time.unscaledTime < nextDistanceSample)
+            {
+                return;
+            }
+
+            nextDistanceSample = Time.unscaledTime + DistanceSampleSeconds;
+            Camera camera = Camera.main;
+            if (camera != null)
+            {
+                tracker.SamplePosition(camera.transform.position);
+            }
         }
 
         /// <summary>
@@ -348,7 +511,7 @@ namespace Game.Features.Home
         {
             if (placeInfoButton != null)
             {
-                placeInfoButton.gameObject.SetActive(!string.IsNullOrEmpty(CampusPlaceInfo.ForDestination(model.SelectedDestination)));
+                placeInfoButton.gameObject.SetActive(HasPlaceInfo(model.SelectedDestination));
             }
         }
 
@@ -449,6 +612,7 @@ namespace Game.Features.Home
                 return;
             }
 
+            ArNavigationBridge.SetHudOverlayOpen(OverlayOpen);
             int order = OverlayOpen ? overlaySortingOrder : baseSortingOrder;
             if (canvas.sortingOrder != order)
             {
@@ -471,7 +635,7 @@ namespace Game.Features.Home
 
         private void OnClearRouteRequested()
         {
-            model?.CancelNavigation();
+            CancelRoute();
         }
     }
 }

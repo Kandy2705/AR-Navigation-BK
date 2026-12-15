@@ -37,6 +37,10 @@ namespace Game.Foundation.UI.EditorTools
         public const string Flask = "ui_icon_flask.png";
         public const string Navigate = "ui_icon_navigate.png";
 
+        // Feedback form (gap features): filled star for the rating, outline star for the settings row.
+        public const string Star = "ui_icon_star.png";
+        public const string StarLine = "ui_icon_star_line.png";
+
         private const int Size = 48;
         private const float Grid = 24f;
         private const float HalfStroke = 1.1f;
@@ -78,6 +82,9 @@ namespace Game.Foundation.UI.EditorTools
                 (9, 3, 15, 3), (10, 3, 10, 9), (14, 3, 14, 9), (10, 9, 4.5f, 19), (14, 9, 19.5f, 19),
                 (4.5f, 19, 5.5f, 21), (5.5f, 21, 18.5f, 21), (18.5f, 21, 19.5f, 19), (7, 15, 17, 15)));
             Write(Navigate, Lines((12, 3, 19, 20), (19, 20, 12, 16), (12, 16, 5, 20), (5, 20, 12, 3)));
+            Write(Star, FilledPolygon(StarPoints(12f, 12.6f, 10f, 4.2f)));
+            // Stroke matched by eye to the Figma-exported line icons next to it in Settings (1.4 and 1.15 looked too heavy).
+            Write(StarLine, Outline(StarPoints(12f, 12.9f, 9.2f, 4.0f)), 0.95f);
 
             AssetDatabase.Refresh();
             Debug.Log("[UiCanvas] Icon sprites generated in " + UiCanvasPaths.CommonArts);
@@ -85,7 +92,7 @@ namespace Game.Foundation.UI.EditorTools
 
         private delegate float Distance(float x, float y);
 
-        private static void Write(string fileName, Distance distanceToStroke)
+        private static void Write(string fileName, Distance distanceToStroke, float halfStroke = HalfStroke)
         {
             if (UiCanvasPaths.IsFigmaArt(fileName))
             {
@@ -102,7 +109,7 @@ namespace Game.Foundation.UI.EditorTools
                     // Texture y points up, the 24 grid is drawn y-down.
                     float gx = (x + 0.5f) * scale;
                     float gy = (Size - y - 0.5f) * scale;
-                    float alpha = Mathf.Clamp01((HalfStroke - distanceToStroke(gx, gy)) / scale + 0.5f);
+                    float alpha = Mathf.Clamp01((halfStroke - distanceToStroke(gx, gy)) / scale + 0.5f);
                     pixels[y * Size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
                 }
             }
@@ -189,6 +196,56 @@ namespace Game.Foundation.UI.EditorTools
             }
 
             return Lines(segments);
+        }
+
+        /// <summary>A filled polygon: inside (and its outline) counts as on the stroke.</summary>
+        private static Distance FilledPolygon(Vector2[] points)
+        {
+            return (x, y) =>
+            {
+                float edge = float.MaxValue;
+                bool inside = false;
+                for (int i = 0, j = points.Length - 1; i < points.Length; j = i++)
+                {
+                    Vector2 a = points[i];
+                    Vector2 b = points[j];
+                    edge = Mathf.Min(edge, ToSegment(x, y, a.x, a.y, b.x, b.y));
+                    if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x)
+                    {
+                        inside = !inside;
+                    }
+                }
+
+                return inside ? 0f : edge;
+            };
+        }
+
+        /// <summary>The closed outline of a polygon, drawn with the same stroke as the other line icons.</summary>
+        private static Distance Outline(Vector2[] points)
+        {
+            var segments = new (float, float, float, float)[points.Length];
+            for (int i = 0; i < points.Length; i++)
+            {
+                Vector2 a = points[i];
+                Vector2 b = points[(i + 1) % points.Length];
+                segments[i] = (a.x, a.y, b.x, b.y);
+            }
+
+            return Lines(segments);
+        }
+
+        /// <summary>The ten corners of a five-pointed star with one point up (grid y grows downwards).</summary>
+        private static Vector2[] StarPoints(float cx, float cy, float outer, float inner)
+        {
+            var points = new Vector2[10];
+            for (int i = 0; i < 10; i++)
+            {
+                float angle = (-90f + i * 36f) * Mathf.Deg2Rad;
+                float radius = i % 2 == 0 ? outer : inner;
+                points[i] = new Vector2(cx + Mathf.Cos(angle) * radius, cy + Mathf.Sin(angle) * radius);
+            }
+
+            return points;
         }
 
         private static Distance Min(params Distance[] parts)

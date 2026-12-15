@@ -23,6 +23,33 @@ namespace Game.Foundation.UI.EditorTools
             UiCanvasPreviewRenderer.RenderNavigationHud();
         }
 
+        /// <summary>
+        /// Guest mode, place search and events, route history and feedback: the star icon, then only the screens these
+        /// features touch (login, AR page overlay, settings) and the three new ones, then the shell with their routes.
+        /// No preview render: it re-bakes the font atlases. Batch: UiCanvasBatch.BuildGapFeatures.
+        /// </summary>
+        [MenuItem("Tools/UI Canvas/Run Gap Features Setup")]
+        public static void RunGapFeatures()
+        {
+            if (IsPlaying("gap features setup"))
+            {
+                return;
+            }
+
+            BuildGapFeatures();
+        }
+
+        internal static void BuildGapFeatures()
+        {
+            UiCanvasIconGenerator.Generate();
+            AssetDatabase.Refresh();
+            UiCanvasAuthBuilder.BuildLoginOnly();
+            UiCanvasHomeBuilder.BuildArHudOnly();
+            UiCanvasSettingsBuilder.BuildSettingsOnly();
+            UiCanvasGapFeaturesBuilder.Build();
+            UiCanvasShellSceneBuilder.Build();
+        }
+
         [MenuItem("Tools/UI Canvas/Run Phase 4-7 Setup")]
         public static void RunPhase4To7()
         {
@@ -36,6 +63,7 @@ namespace Game.Foundation.UI.EditorTools
             UiCanvasIconGenerator.Generate();
             UiCanvasHomeBuilder.Build();
             UiCanvasSettingsBuilder.Build();
+            UiCanvasGapFeaturesBuilder.Build();
             UiCanvasShellSceneBuilder.Build();
             UiCanvasPreviewRenderer.RenderAll();
         }

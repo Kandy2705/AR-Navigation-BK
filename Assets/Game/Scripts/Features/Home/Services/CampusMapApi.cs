@@ -2,16 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using ARNavB9V2.Data;
+using Game.Foundation.Net;
 using Proyecto26;
 using UnityEngine;
 
 namespace Game.Features.Home
 {
-    /// <summary>GET campus/map: the buildings managed on the admin page, read with the signed-in user's token.</summary>
+    /// <summary>GET campus/map: the buildings managed on the admin page (no token needed; guests send X-Guest-Id).</summary>
     public sealed class CampusMapApi
     {
         public const string Endpoint = AppConst.BASE_API + "/campus/map";
-        private const string AccessTokenKey = "ACCESS_TOKEN";
 
         public void Load(Action<IReadOnlyList<B9RemoteCampusPlace>> onSuccess, Action<string> onError)
         {
@@ -21,19 +21,8 @@ namespace Game.Features.Home
         /// <summary>The whole campus map: the campuses (empty from older servers) and the buildings.</summary>
         public void LoadMap(Action<B9RemoteCampusMap> onSuccess, Action<string> onError)
         {
-            string token = PlayerPrefs.GetString(AccessTokenKey, string.Empty);
-            if (string.IsNullOrEmpty(token))
-            {
-                onError?.Invoke("Not signed in.");
-                return;
-            }
-
-            var request = new RequestHelper
-            {
-                Uri = Endpoint,
-                Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer " + token },
-                Timeout = 15,
-            };
+            // Open to guests: the signed-in user's token when there is one, otherwise the guest id.
+            RequestHelper request = BackendRequest.Get(Endpoint);
             RestClient.Get(request)
                 .Then(response =>
                 {

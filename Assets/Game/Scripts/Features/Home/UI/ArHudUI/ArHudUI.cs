@@ -1,5 +1,7 @@
 using System;
+using Game.Features.Auth;
 using Game.Features.Chat;
+using Game.Features.Feedback;
 using Game.Foundation.UI;
 using TMPro;
 using UnityEngine;
@@ -17,6 +19,13 @@ namespace Game.Features.Home
         public const string AskPrompt = "Hãy hỏi tôi";
         public const string SearchPlaceholder = "Nhập địa chỉ nội dung về tôi";
         private const string BuildingPrefix = "Tòa ";
+        public const string FeedbackOfferTitle = "Bạn thấy chuyến đi thế nào?";
+        public const string FeedbackOfferMessage = "Bạn đã đến nơi. Dành một phút góp ý để chúng tôi chỉ đường tốt hơn nhé!";
+        public const string FeedbackOfferConfirm = "Gửi góp ý";
+        public const string FeedbackOfferLater = "Để sau";
+
+        /// <summary>The offer waits this long after arriving, so the place popup that opens on arrival comes first.</summary>
+        private const float FeedbackOfferDelaySeconds = 2f;
 
         [SerializeField] private Button menuButton;
         [SerializeField] private Button clearRouteButton;
@@ -24,8 +33,17 @@ namespace Game.Features.Home
         [SerializeField] private TMP_Text searchLabel;
         [SerializeField] private TMP_Text promptLabel;
         [SerializeField] private UiBusyOverlay busy;
+        [Tooltip("\"Tìm địa điểm\": searches the destinations and shows upcoming events.")]
+        [SerializeField] private Button placeSearchButton;
+        [Tooltip("Sheet offering the feedback form once per run of the app, after the first arrival.")]
+        [SerializeField] private UiModal feedbackModal;
 
         private bool opening;
+        private UiConfirmPrompt feedbackPrompt;
+        private bool feedbackOffered;
+        private bool feedbackPending;
+        private float feedbackDueAt;
+        private string arrivedBuildingId;
 
         public string Destination { get; private set; } = string.Empty;
 
@@ -39,6 +57,17 @@ namespace Game.Features.Home
             menuButton.onClick.AddListener(OpenHistory);
             clearRouteButton.onClick.AddListener(ClearRoute);
             searchBar.onClick.AddListener(OpenChat);
+            if (placeSearchButton != null)
+            {
+                placeSearchButton.onClick.AddListener(() => OpenPage(PageID.PlaceSearch));
+            }
+
+            if (feedbackModal != null)
+            {
+                feedbackPrompt = new UiConfirmPrompt(feedbackModal);
+            }
+
+            ArNavigationBridge.Arrived += OnArrived;
 
             // The guidance overlay in the navigation scene reports the route here and hides while this page is away.
             Hidden += OnPageHidden;
@@ -52,7 +81,43 @@ namespace Game.Features.Home
         {
             Hidden -= OnPageHidden;
             ArNavigationBridge.DestinationChanged -= OnNavigationDestination;
+            ArNavigationBridge.Arrived -= OnArrived;
             ArNavigationBridge.DetachShell();
+        }
+
+        private void Update()
+        {
+            OfferFeedbackWhenFree();
+        }
+
+        /// <summary>The first arrival of this run offers the feedback form (category "Chỉ đường", that building).</summary>
+        private void OnArrived(string destination, string buildingId)
+        {
+            if (feedbackOffered || feedbackPrompt == null)
+            {
+                return;
+            }
+
+            feedbackPending = true;
+            feedbackDueAt = Time.unscaledTime + FeedbackOfferDelaySeconds;
+            arrivedBuildingId = buildingId;
+        }
+
+        private void OfferFeedbackWhenFree()
+        {
+            if (!feedbackPending || !IsVisible || ArNavigationBridge.HudOverlayOpen || Time.unscaledTime < feedbackDueAt)
+            {
+                return;
+            }
+
+            feedbackPending = false;
+            feedbackOffered = true;
+            string buildingId = arrivedBuildingId;
+            feedbackPrompt.Ask(FeedbackOfferTitle, FeedbackOfferMessage, FeedbackOfferConfirm, FeedbackOfferLater, () =>
+            {
+                FeedbackLaunch.Prepare(FeedbackForm.Categories[0], buildingId);
+                OpenPage(PageID.Feedback);
+            });
         }
 
         protected override void OnShow()
@@ -116,6 +181,13 @@ namespace Game.Features.Home
 
         private void OpenHistory()
         {
+            // Guests have no history: the settings page offers what they can use (feedback) and the sign-in.
+            if (AppSession.IsGuest && Navigation != null && Navigation.HasRoute(PageID.MainSettings))
+            {
+                Navigation.NavigateFrom(PageID.ARPage, PageID.MainSettings);
+                return;
+            }
+
             if (Navigation != null && Navigation.HasRoute(PageID.HistoryPage))
             {
                 Navigation.NavigateFrom(PageID.ARPage, PageID.HistoryPage);
@@ -130,6 +202,14 @@ namespace Game.Features.Home
         {
             if (opening)
             {
+                return;
+            }
+
+            if (AppSession.IsGuest)
+            {
+                // The guest assistant keeps nothing: a fresh local conversation, answered by /guest/chat.
+                ChatState.Current = new ChatHistoryItem { header = ChatUI.GuestTitle };
+                OpenPage(PageID.Chatbox);
                 return;
             }
 

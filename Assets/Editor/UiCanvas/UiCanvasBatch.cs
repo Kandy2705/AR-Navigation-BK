@@ -11,7 +11,17 @@ namespace Game.Foundation.UI.EditorTools
             UiCanvasIconGenerator.Generate();
             UiCanvasHomeBuilder.Build();
             UiCanvasSettingsBuilder.Build();
+            UiCanvasGapFeaturesBuilder.Build();
             UiCanvasShellSceneBuilder.Build();
+        }
+
+        /// <summary>
+        /// <c>-executeMethod Game.Foundation.UI.EditorTools.UiCanvasBatch.BuildGapFeatures</c>: the login, AR page overlay
+        /// and settings screens, the place search, route history and feedback screens, and the shell scene with their routes.
+        /// </summary>
+        public static void BuildGapFeatures()
+        {
+            UiCanvasSetupMenu.BuildGapFeatures();
         }
 
         /// <summary>

@@ -55,6 +55,27 @@ namespace Game.Foundation.UI.EditorTools
             Debug.Log("[UiCanvas] Settings prefabs built");
         }
 
+        /// <summary>
+        /// Rebuilds only the settings screen ("Lộ trình gần đây" and "Gửi góp ý" were added); the other settings prefabs
+        /// keep their fileIDs.
+        /// </summary>
+        [MenuItem("Tools/UI Canvas/Build Settings Screen")]
+        public static void BuildSettingsOnly()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogError("[UiCanvas] Stop Play mode before building the settings screen.");
+                return;
+            }
+
+            EnsureBottomNav();
+            EnsureConfirmSheet();
+            BuildSettings();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[UiCanvas] Settings prefab built");
+        }
+
         private static void BuildSettings()
         {
             var page = NewPage<SettingsUI>(SettingsName);
@@ -69,12 +90,14 @@ namespace Game.Foundation.UI.EditorTools
 
             AddSectionLabel(content, "AccountLabel", "Về tài khoản", 137f);
             Button profile = AddMenuRow(content, "ProfileButton", "Thông tin cá nhân", Icon(UiCanvasIconGenerator.User), 180f, Color.white);
+            Button routeHistory = AddMenuRow(content, "RouteHistoryButton", "Lộ trình gần đây", Icon(UiCanvasIconGenerator.Clock), 224f, Color.white);
 
-            AddSectionLabel(content, "AboutLabel", "Về chúng tôi", 225.5f);
-            Button support = AddMenuRow(content, "SupportButton", "Trung tâm hỗ trợ", Icon(UiCanvasIconGenerator.Help), 268f, Color.white);
+            AddSectionLabel(content, "AboutLabel", "Về chúng tôi", 269.5f);
+            Button support = AddMenuRow(content, "SupportButton", "Trung tâm hỗ trợ", Icon(UiCanvasIconGenerator.Help), 312f, Color.white);
             AddHelpMark(support.transform);
-            Button contact = AddMenuRow(content, "ContactButton", "Thông tin liên hệ", Icon(UiCanvasIconGenerator.Doc), 312f, Color.white);
-            Button logout = AddMenuRow(content, "LogoutButton", "Logout", Icon(UiCanvasIconGenerator.Logout), 360f, UiTheme.DangerText);
+            Button contact = AddMenuRow(content, "ContactButton", "Thông tin liên hệ", Icon(UiCanvasIconGenerator.Doc), 356f, Color.white);
+            Button feedback = AddMenuRow(content, "FeedbackButton", "Gửi góp ý", Icon(UiCanvasIconGenerator.StarLine), 400f, Color.white);
+            Button logout = AddMenuRow(content, "LogoutButton", SettingsUI.LogoutLabel, Icon(UiCanvasIconGenerator.Logout), 448f, UiTheme.DangerText);
 
             UiBottomNav nav = AddBottomNav(content);
             UiModal modal = AddConfirmSheet(page.transform);
@@ -85,6 +108,8 @@ namespace Game.Foundation.UI.EditorTools
             SetReference(page, "logoutButton", logout);
             SetReference(page, "bottomNav", nav);
             SetReference(page, "logoutModal", modal);
+            SetReference(page, "routeHistoryButton", routeHistory);
+            SetReference(page, "feedbackButton", feedback);
             Save(page.gameObject, SettingsName);
         }
 

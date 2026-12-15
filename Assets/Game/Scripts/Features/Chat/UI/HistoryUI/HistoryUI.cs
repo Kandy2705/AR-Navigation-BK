@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Features.Auth;
 using Game.Foundation.UI;
 using TMPro;
 using UnityEngine;
@@ -16,6 +17,7 @@ namespace Game.Features.Chat
         public const string DeleteAllTitle = "Xóa tất cả lịch sử";
         public const string DeleteAllMessage = "Bạn có chắc chắn muốn xóa tất cả lịch sử không ?";
         public const string EmptyMessage = "Chưa có lịch sử nào";
+        public const string GuestMessage = "Đăng nhập để xem lịch sử trò chuyện";
 
         [SerializeField] private Button backButton;
         [SerializeField] private Button searchButton;
@@ -29,17 +31,18 @@ namespace Game.Features.Chat
         [SerializeField] private UiBusyOverlay busy;
 
         private HistoryRowList list;
+        private UiConfirmPrompt prompt;
         private bool opening;
 
         private void Awake()
         {
             list = new HistoryRowList(listContent, rowTemplate);
             backButton.onClick.AddListener(GoBack);
-            searchButton.onClick.AddListener(() => OpenPage(PageID.SearchPage));
+            searchButton.onClick.AddListener(OpenSearch);
             clearAllButton.onClick.AddListener(AskDeleteAll);
             rangeChips.Changed += _ => Render();
             bottomNav.TabClicked += tab => UiBottomNav.Navigate(Navigation, tab);
-            confirmModal.Confirmed += DeleteAll;
+            prompt = new UiConfirmPrompt(confirmModal);
         }
 
         protected override void OnShow()
@@ -48,8 +51,28 @@ namespace Game.Features.Chat
             rangeChips.SetOptions(HistoryFilter.RangeLabels);
             opening = false;
             confirmModal.Hide();
+            if (!SignInGate.Allows)
+            {
+                // Guests have no stored conversations: say so and offer to sign in.
+                ChatState.Histories.Clear();
+                Render();
+                SignInGate.Ask(prompt, Navigation);
+                return;
+            }
+
             Render();
             Load();
+        }
+
+        private void OpenSearch()
+        {
+            if (!SignInGate.Allows)
+            {
+                SignInGate.Ask(prompt, Navigation);
+                return;
+            }
+
+            OpenPage(PageID.SearchPage);
         }
 
         private void Load()
@@ -79,7 +102,7 @@ namespace Game.Features.Chat
             List<ChatHistoryItem> shown = HistoryFilter.Apply(ChatState.Histories, range, null, DateTime.Now);
             list.Show(shown, Open, Delete);
             emptyLabel.gameObject.SetActive(shown.Count == 0 && !busy.IsVisible);
-            emptyLabel.text = EmptyMessage;
+            emptyLabel.text = SignInGate.Allows ? EmptyMessage : GuestMessage;
         }
 
         private void Open(ChatHistoryItem item)
@@ -118,13 +141,18 @@ namespace Game.Features.Chat
 
         private void AskDeleteAll()
         {
+            if (!SignInGate.Allows)
+            {
+                SignInGate.Ask(prompt, Navigation);
+                return;
+            }
+
             if (ChatState.Histories.Count == 0)
             {
                 return;
             }
 
-            confirmModal.SetTitleColor(null);
-            confirmModal.Show(DeleteAllTitle, DeleteAllMessage, "Xóa", "Hủy");
+            prompt.Ask(DeleteAllTitle, DeleteAllMessage, "Xóa", "Hủy", DeleteAll);
         }
 
         /// <summary>The backend deletes one conversation at a time, so "delete all" sends one request per entry.</summary>

@@ -48,6 +48,24 @@ namespace Game.Foundation.UI.EditorTools
             Debug.Log("[UiCanvas] Home, history and chat prefabs built");
         }
 
+        /// <summary>Rebuilds only the AR page overlay (history, chat and search keep their fileIDs).</summary>
+        [MenuItem("Tools/UI Canvas/Build AR Page Overlay")]
+        public static void BuildArHudOnly()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogError("[UiCanvas] Stop Play mode before building the AR page overlay.");
+                return;
+            }
+
+            EnsureConfirmSheet();
+            EnsureBusyOverlay();
+            BuildArHud();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[UiCanvas] AR page overlay prefab built");
+        }
+
         /// <summary>The overlay on the camera view. No background: the AR scene shows through.</summary>
         private static void BuildArHud()
         {
@@ -102,7 +120,15 @@ namespace Game.Foundation.UI.EditorTools
             barLabel.textWrappingMode = TextWrappingModes.NoWrap;
             barLabel.overflowMode = TextOverflowModes.Ellipsis;
 
+            // "Tìm địa điểm": above the search bar on the right, below the guidance overlay's destination panel.
+            // 36 px tall: at 28 px the label filled the pill and it looked squashed next to the 44 px start button.
+            Button placeSearch = AddSmallPill(content, "PlaceSearchButton", "Tìm địa điểm", UiTheme.Accent,
+                new Vector2(1f, 0f), new Vector2(-16f, 70f), new Vector2(132f, 36f), 13f);
+
             UiBusyOverlay busy = AddBusyOverlay(page.transform);
+            // Offers the feedback form after the first arrival; covers the whole screen like the other sheets.
+            UiModal feedbackSheet = AddConfirmSheet(page.transform);
+            feedbackSheet.name = "FeedbackSheet";
 
             SetReference(page, "menuButton", menu);
             SetReference(page, "clearRouteButton", clear);
@@ -110,6 +136,8 @@ namespace Game.Foundation.UI.EditorTools
             SetReference(page, "searchLabel", barLabel);
             SetReference(page, "promptLabel", prompt);
             SetReference(page, "busy", busy);
+            SetReference(page, "placeSearchButton", placeSearch);
+            SetReference(page, "feedbackModal", feedbackSheet);
             Save(page.gameObject, ArHudName);
         }
 

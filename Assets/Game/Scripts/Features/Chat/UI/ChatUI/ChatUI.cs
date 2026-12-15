@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.Features.Auth;
 using Game.Foundation.UI;
 using TMPro;
 using UnityEngine;
@@ -13,6 +14,8 @@ namespace Game.Features.Chat
         public const string DefaultTitle = "Chatbot";
         public const string FailedReply = "Xin lỗi, hệ thống đang gặp lỗi. Vui lòng thử lại sau.";
         public const string EmptyReply = "(không có nội dung)";
+        public const string GuestTitle = "Trợ lý ảo";
+        public const string TooManyQuestions = "Bạn hỏi hơi nhanh, vui lòng đợi một chút rồi thử lại.";
 
         [SerializeField] private Button backButton;
         [SerializeField] private TMP_Text titleLabel;
@@ -73,6 +76,12 @@ namespace Game.Features.Chat
 
             sending = true;
             sendButton.interactable = false;
+            if (AppSession.IsGuest)
+            {
+                AskAsGuest(text);
+                return;
+            }
+
             ChatServices.Api.Send(
                 text,
                 ChatState.Current?.id,
@@ -96,6 +105,26 @@ namespace Game.Features.Chat
                     {
                         Navigation.Navigate(PageID.Login, true);
                     }
+                });
+        }
+
+        /// <summary>Guests ask through /guest/chat: one answer per question, nothing saved.</summary>
+        private void AskAsGuest(string text)
+        {
+            ChatServices.GuestApi.Ask(
+                text,
+                answer =>
+                {
+                    string reply = string.IsNullOrWhiteSpace(answer) ? EmptyReply : answer;
+                    AddBubble(reply, false);
+                    Remember(new ChatMessage { contact_person = "assistant", content = reply });
+                    Done();
+                },
+                (code, message) =>
+                {
+                    Debug.LogWarning($"[ChatUI] Could not ask as a guest ({code}): {message}");
+                    AddBubble(code == 429 ? TooManyQuestions : FailedReply, false);
+                    Done();
                 });
         }
 

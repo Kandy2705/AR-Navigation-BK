@@ -36,6 +36,9 @@ namespace Game.Foundation.UI.EditorTools
             new Route { Id = PageID.PasswordChange, Screen = UiCanvasSettingsBuilder.ChangePasswordName },
             new Route { Id = PageID.SupportCenter, Screen = UiCanvasSettingsBuilder.SupportCenterName },
             new Route { Id = PageID.Contact, Screen = UiCanvasSettingsBuilder.ContactName },
+            new Route { Id = PageID.PlaceSearch, Screen = UiCanvasGapFeaturesBuilder.PlaceSearchName },
+            new Route { Id = PageID.RouteHistory, Screen = UiCanvasGapFeaturesBuilder.RouteHistoryName },
+            new Route { Id = PageID.Feedback, Screen = UiCanvasGapFeaturesBuilder.FeedbackName },
         };
     }
 }
