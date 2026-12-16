@@ -3,6 +3,7 @@
   "rootNamespace": "ARNavB9V2.Tests",
   "references": [
     "ARNav.B9V2.Runtime",
+    "ARNav.B9V2.TestDoubles",
     "Unity.AI.Navigation",
     "Unity.InputSystem",
     "Unity.XR.ARFoundation",

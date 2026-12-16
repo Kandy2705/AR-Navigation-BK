@@ -617,7 +617,7 @@ namespace TestAR.Tests.Editor.EditMode
                 Assert.AreEqual("B9 · B9-104", arrivedAt, "the app shell hears about the arrival");
 
                 model.State.Arrived = false;
-                harness.Click("Content/DestinationField");
+                harness.Click("Content/DestinationPanel/DestinationField");
                 harness.Find<UiOptionColumn>("Content/PickerSheet/Panel/Columns/Column1").Select(2, false);
                 harness.Click("Content/PickerSheet/Panel/DoneButton");
                 harness.Click("Content/DestinationPanel/Actions/CancelButton");
