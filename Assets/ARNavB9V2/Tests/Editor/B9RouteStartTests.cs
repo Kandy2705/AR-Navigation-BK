@@ -180,7 +180,16 @@ namespace ARNavB9V2.Tests
             Vector3 ahead = camera.WorldToViewportPoint(first[1]);
             Assert.Greater(ahead.z, 0f, "in front of the camera");
             Assert.Less(ahead.y, 0.5f, "below the horizon");
-            Assert.AreEqual(0.5f, ahead.x, 0.25f, "roughly straight ahead");
+
+            // Measured as a compass angle, not a screen position: the viewport x of the same point depends on the
+            // Game view's aspect (a portrait iPhone view is narrow, so a few degrees already land near its edge).
+            Vector3 toFirst = first[1] - camera.transform.position;
+            float offAxis = Vector3.SignedAngle(
+                Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up),
+                Vector3.ProjectOnPlane(toFirst, Vector3.up),
+                Vector3.up);
+            Debug.Log($"[B9RouteStartTests] first route point {offAxis:0.0} degrees off the camera heading");
+            Assert.LessOrEqual(Mathf.Abs(offAxis), 20f, "roughly straight ahead");
         }
 
         private static B9OutdoorSceneContext OpenOutdoor()
