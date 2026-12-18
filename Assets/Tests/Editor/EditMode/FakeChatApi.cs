@@ -14,6 +14,7 @@ namespace TestAR.Tests.Editor.EditMode
         public readonly List<string> Created = new List<string>();
         public readonly List<string> Sent = new List<string>();
         public string Reply = "Đây là câu trả lời";
+        public ChatNavigation ReplyNavigation;
         public long? ListError;
         public long? CreateError;
         public long? SendError;
@@ -61,7 +62,7 @@ namespace TestAR.Tests.Editor.EditMode
                 return;
             }
 
-            onSuccess(new ChatMessage { contact_person = "assistant", content = Reply });
+            onSuccess(new ChatMessage { contact_person = "assistant", content = Reply, navigation = ReplyNavigation });
         }
 
         public static ChatHistoryItem Item(string id, string header, DateTime date)

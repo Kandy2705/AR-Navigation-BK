@@ -22,12 +22,29 @@ public class ChatMessage
     public string contact_person;
     public string contact_time;
 
+    /// <summary>On a reply just received: the place the assistant offers to guide to ("Chỉ đường"); empty otherwise.</summary>
+    public ChatNavigation navigation;
+
     public string GetContent() =>
         !string.IsNullOrEmpty(Content) ? Content : content;
 
     public string GetSender() =>
         !string.IsNullOrEmpty(Contact_person) ? Contact_person :
         !string.IsNullOrEmpty(contact_person) ? contact_person : null;
+}
+
+/// <summary>A destination the assistant offers (POST /chat/chatboxes, /guest/chat): a building, or a room in it.</summary>
+[Serializable]
+public class ChatNavigation
+{
+    public string buildingId;
+    public string building;
+    public string room;
+    public string label;
+
+    /// <summary>True when there is a place to guide to (JsonUtility fills a missing object with empty fields).</summary>
+    public static bool HasPlace(ChatNavigation navigation) =>
+        navigation != null && !string.IsNullOrWhiteSpace(navigation.building);
 }
 
 [Serializable]

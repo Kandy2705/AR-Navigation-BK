@@ -622,6 +622,50 @@ namespace TestAR.Tests.Editor.EditMode
         }
 
         [Test]
+        public void Chat_WhenASignedInReplyOffersDirections_ShowsTheButtonUntilThePageIsReopened()
+        {
+            api.Reply = "Mình sẽ dẫn bạn tới phòng B9-104 (tòa B9).";
+            api.ReplyNavigation = new ChatNavigation { building = "B9", room = "B9-104", label = "phòng B9-104 (tòa B9)" };
+            ArNavigationBridge.Reset();
+            ArNavigationBridge.PublishDestinationChoices(new[] { "[Ngoài] Tòa B9", "[Trong] B9 · B9-104" });
+            try
+            {
+                using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
+                {
+                    ChatState.Current = new ChatHistoryItem { id = "c1", header = "Chat" };
+                    var page = harness.Open<ChatUI>();
+                    harness.Find<TMP_InputField>("Content/InputBox/Input").text = "dẫn tôi tới B9-104";
+                    harness.Click("Content/SendButton");
+
+                    Assert.AreEqual(1, page.NavigateButtons.Count);
+                    page.NavigateButtons[0].GetComponentInChildren<Button>().onClick.Invoke();
+                    Assert.AreEqual("[Trong] B9 · B9-104", ArNavigationBridge.TakePendingNavigation());
+
+                    harness.Open<ChatUI>();
+                    Assert.IsEmpty(page.NavigateButtons, "only a reply just received offers the button");
+                }
+            }
+            finally
+            {
+                ArNavigationBridge.Reset();
+            }
+        }
+
+        [Test]
+        public void RestChatApi_WhenParsingTheReply_KeepsTheOfferedPlace()
+        {
+            const string json = "{\"success\":true,\"data\":[{\"content\":\"chỉ đường tới B9\",\"contact_person\":\"User\",\"navigation\":null},"
+                                + "{\"content\":\"Mình sẽ dẫn bạn tới tòa B9.\",\"contact_person\":\"Assistant\","
+                                + "\"navigation\":{\"buildingId\":\"b9\",\"building\":\"B9\",\"room\":null,\"label\":\"tòa B9\"}}]}";
+
+            ChatMessage reply = RestChatApi.ParseReply(json);
+            Assert.IsTrue(ChatNavigation.HasPlace(reply.navigation));
+            Assert.AreEqual("tòa B9", reply.navigation.label);
+            Assert.IsFalse(ChatNavigation.HasPlace(RestChatApi.ParseReply(
+                "{\"success\":true,\"data\":[{\"content\":\"B9 ở cơ sở 1.\",\"contact_person\":\"Assistant\",\"navigation\":null}]}").navigation));
+        }
+
+        [Test]
         public void Chat_WhenTheInputIsBlank_SendsNothing()
         {
             using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
