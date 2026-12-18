@@ -16,6 +16,8 @@ namespace Game.Features.Chat
         public const string EmptyReply = "(không có nội dung)";
         public const string GuestTitle = "Trợ lý ảo";
         public const string TooManyQuestions = "Bạn hỏi hơi nhanh, vui lòng đợi một chút rồi thử lại.";
+        /// <summary>The "thinking" bubble shows ".", "..", "..." in turn, one step per this many seconds.</summary>
+        public const float TypingStepSeconds = 0.4f;
 
         [SerializeField] private Button backButton;
         [SerializeField] private TMP_Text titleLabel;
@@ -28,8 +30,20 @@ namespace Game.Features.Chat
 
         private readonly List<UiChatBubble> bubbles = new List<UiChatBubble>();
         private bool sending;
+        private UiChatBubble typingBubble;
+        private float typingStartedAt;
 
         public IReadOnlyList<UiChatBubble> Bubbles => bubbles;
+
+        /// <summary>The assistant's "thinking" bubble while a reply is awaited; null otherwise. Not in <see cref="Bubbles"/>.</summary>
+        public UiChatBubble TypingBubble => typingBubble;
+
+        /// <summary>"." → ".." → "..." → "." … for the time since the question was sent.</summary>
+        public static string TypingDots(float elapsedSeconds)
+        {
+            int step = Mathf.Max(0, Mathf.FloorToInt(elapsedSeconds / TypingStepSeconds));
+            return new string('.', 1 + step % 3);
+        }
 
         private void Awake()
         {
@@ -38,6 +52,20 @@ namespace Game.Features.Chat
             backButton.onClick.AddListener(GoBack);
             sendButton.onClick.AddListener(Send);
             input.onSubmit.AddListener(_ => Send());
+        }
+
+        private void Update()
+        {
+            if (typingBubble == null)
+            {
+                return;
+            }
+
+            string dots = TypingDots(Time.unscaledTime - typingStartedAt);
+            if (typingBubble.Text != dots)
+            {
+                typingBubble.SetText(dots);
+            }
         }
 
         protected override void OnShow()
@@ -76,6 +104,7 @@ namespace Game.Features.Chat
 
             sending = true;
             sendButton.interactable = false;
+            ShowTyping();
             if (AppSession.IsGuest)
             {
                 AskAsGuest(text);
@@ -134,6 +163,28 @@ namespace Game.Features.Chat
             sendButton.interactable = true;
         }
 
+        private void ShowTyping()
+        {
+            HideTyping();
+            typingBubble = Instantiate(botBubble, messageContent);
+            typingBubble.gameObject.SetActive(true);
+            typingBubble.name = "Typing";
+            typingStartedAt = Time.unscaledTime;
+            typingBubble.SetText(TypingDots(0f));
+            LayoutRebuilder.ForceRebuildLayoutImmediate(messageContent);
+            scroll.verticalNormalizedPosition = 0f;
+        }
+
+        private void HideTyping()
+        {
+            if (typingBubble != null)
+            {
+                UiGameObjects.Discard(typingBubble.gameObject);
+            }
+
+            typingBubble = null;
+        }
+
         private static void Remember(ChatMessage message)
         {
             ChatHistoryItem session = ChatState.Current;
@@ -152,6 +203,11 @@ namespace Game.Features.Chat
 
         private void AddBubble(string text, bool fromUser)
         {
+            if (!fromUser)
+            {
+                HideTyping(); // the answer takes the place of the "thinking" bubble
+            }
+
             UiChatBubble bubble = Instantiate(fromUser ? userBubble : botBubble, messageContent);
             bubble.gameObject.SetActive(true);
             bubble.name = (fromUser ? "User" : "Bot") + (bubbles.Count + 1);
@@ -164,6 +220,7 @@ namespace Game.Features.Chat
 
         private void ClearBubbles()
         {
+            HideTyping();
             foreach (UiChatBubble bubble in bubbles)
             {
                 if (bubble != null)

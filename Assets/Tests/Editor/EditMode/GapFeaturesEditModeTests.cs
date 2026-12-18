@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ARNavB9V2.Data;
 using Game.Features.Auth;
 using Game.Features.Chat;
@@ -559,6 +560,69 @@ namespace TestAR.Tests.Editor.EditMode
         }
 
         [Test]
+        public void Chat_TypingDots_CycleOneTwoThreeDots()
+        {
+            float step = ChatUI.TypingStepSeconds;
+            Assert.AreEqual(".", ChatUI.TypingDots(0f));
+            Assert.AreEqual(".", ChatUI.TypingDots(step * 0.9f));
+            Assert.AreEqual("..", ChatUI.TypingDots(step * 1.1f));
+            Assert.AreEqual("...", ChatUI.TypingDots(step * 2.1f));
+            Assert.AreEqual(".", ChatUI.TypingDots(step * 3.1f), "starts again after three dots");
+            Assert.AreEqual("...", ChatUI.TypingDots(step * 32.5f));
+            Assert.AreEqual(".", ChatUI.TypingDots(-1f));
+        }
+
+        [Test]
+        public void Chat_WhileWaitingForTheAnswer_ShowsThinkingDotsThenTheAnswer()
+        {
+            var guestApi = new FakeGuestChatApi { Hold = true };
+            ChatServices.GuestApi = guestApi;
+            AppSession.EnterGuestMode();
+            using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
+            {
+                ChatState.Current = new ChatHistoryItem { header = ChatUI.GuestTitle };
+                var page = harness.Open<ChatUI>();
+
+                harness.Find<TMP_InputField>("Content/InputBox/Input").text = "Thư viện ở đâu?";
+                harness.Click("Content/SendButton");
+
+                Assert.IsNotNull(page.TypingBubble, "a thinking bubble while the assistant answers");
+                Assert.IsTrue(page.TypingBubble.gameObject.activeSelf);
+                Assert.AreEqual(".", page.TypingBubble.Text);
+                Assert.AreEqual(1, page.Bubbles.Count, "the thinking bubble is not a message");
+                Assert.AreEqual(page.Bubbles[0].transform.GetSiblingIndex() + 1, page.TypingBubble.transform.GetSiblingIndex());
+
+                guestApi.PendingReply(guestApi.Reply);
+
+                Assert.IsNull(page.TypingBubble);
+                Assert.AreEqual(2, page.Bubbles.Count);
+                Assert.AreEqual(guestApi.Reply, page.Bubbles[1].Text);
+                Assert.AreEqual(0, harness.Root.GetComponentsInChildren<UiChatBubble>(true).Count(b => b.name == "Typing"));
+            }
+        }
+
+        [Test]
+        public void Chat_WhenTheAnswerFails_TheThinkingBubbleGivesWayToTheError()
+        {
+            var guestApi = new FakeGuestChatApi { Hold = true };
+            ChatServices.GuestApi = guestApi;
+            AppSession.EnterGuestMode();
+            using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
+            {
+                ChatState.Current = new ChatHistoryItem { header = ChatUI.GuestTitle };
+                var page = harness.Open<ChatUI>();
+                harness.Find<TMP_InputField>("Content/InputBox/Input").text = "B9";
+                harness.Click("Content/SendButton");
+
+                LogAssert.Expect(LogType.Warning, "[ChatUI] Could not ask as a guest (429): slow down");
+                guestApi.PendingError(429, "slow down");
+
+                Assert.IsNull(page.TypingBubble);
+                Assert.AreEqual(ChatUI.TooManyQuestions, page.Bubbles[1].Text);
+            }
+        }
+
+        [Test]
         public void History_WhenAGuestOpensIt_AsksToSignInInsteadOfLoading()
         {
             chatApi.Histories = new List<ChatHistoryItem> { FakeChatApi.Item("c1", "Không được hiện", DateTime.Now) };
@@ -664,10 +728,21 @@ namespace TestAR.Tests.Editor.EditMode
         {
             public readonly List<string> Asked = new List<string>();
             public string Reply = "Thư viện ở cạnh tòa B9.";
+            /// <summary>When set, the answer waits until the test calls <see cref="PendingReply"/> or <see cref="PendingError"/>.</summary>
+            public bool Hold;
+            public Action<string> PendingReply;
+            public Action<long, string> PendingError;
 
             public void Ask(string message, Action<string> onReply, Action<long, string> onError)
             {
                 Asked.Add(message);
+                if (Hold)
+                {
+                    PendingReply = onReply;
+                    PendingError = onError;
+                    return;
+                }
+
                 onReply(Reply);
             }
         }
