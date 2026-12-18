@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Game.Features.Auth;
+using Game.Features.Home;
 using Game.Foundation.UI;
 using TMPro;
 using UnityEngine;
@@ -16,6 +17,10 @@ namespace Game.Features.Chat
         public const string EmptyReply = "(không có nội dung)";
         public const string GuestTitle = "Trợ lý ảo";
         public const string TooManyQuestions = "Bạn hỏi hơi nhanh, vui lòng đợi một chút rồi thử lại.";
+        public const string NavigateLabelFormat = "Chỉ đường tới {0}  ›";
+        public const string NavigationUnavailable =
+            "Mình chưa mở được dẫn đường tới nơi này. Bạn hãy mở trang AR rồi chọn điểm đến trong ô tìm kiếm nhé.";
+
         /// <summary>The "thinking" bubble shows ".", "..", "..." in turn, one step per this many seconds.</summary>
         public const float TypingStepSeconds = 0.4f;
 
@@ -32,11 +37,41 @@ namespace Game.Features.Chat
         private bool sending;
         private UiChatBubble typingBubble;
         private float typingStartedAt;
+        private readonly List<GameObject> navigateButtons = new List<GameObject>();
 
         public IReadOnlyList<UiChatBubble> Bubbles => bubbles;
 
         /// <summary>The assistant's "thinking" bubble while a reply is awaited; null otherwise. Not in <see cref="Bubbles"/>.</summary>
         public UiChatBubble TypingBubble => typingBubble;
+
+        /// <summary>"Chỉ đường tới …" buttons under the replies that offered a place, oldest first.</summary>
+        public IReadOnlyList<GameObject> NavigateButtons => navigateButtons;
+
+        /// <summary>
+        /// The guidance overlay's label for the offered place: the room when it is offered indoors ("[Trong] B9 · B9-104"),
+        /// else the building ("[Ngoài] Tòa B9", by name then by id). Null when the overlay does not offer it.
+        /// </summary>
+        public static string FindDestinationChoice(IReadOnlyList<string> choices, ChatNavigation navigation)
+        {
+            if (!ChatNavigation.HasPlace(navigation) || choices == null || choices.Count == 0)
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(navigation.room))
+            {
+                foreach (string choice in DestinationChoices.Search(choices, navigation.room))
+                {
+                    if (!DestinationChoices.IsOutdoor(choice))
+                    {
+                        return choice;
+                    }
+                }
+            }
+
+            return DestinationChoices.FindBuilding(choices, navigation.building)
+                   ?? DestinationChoices.Find(choices, null, navigation.buildingId);
+        }
 
         /// <summary>"." → ".." → "..." → "." … for the time since the question was sent.</summary>
         public static string TypingDots(float elapsedSeconds)
@@ -118,6 +153,7 @@ namespace Game.Features.Chat
                 {
                     string answer = reply?.GetContent();
                     AddBubble(string.IsNullOrEmpty(answer) ? EmptyReply : answer, false);
+                    AddNavigateButton(reply?.navigation);
                     if (reply != null)
                     {
                         Remember(reply);
@@ -142,10 +178,11 @@ namespace Game.Features.Chat
         {
             ChatServices.GuestApi.Ask(
                 text,
-                answer =>
+                (answer, navigation) =>
                 {
                     string reply = string.IsNullOrWhiteSpace(answer) ? EmptyReply : answer;
                     AddBubble(reply, false);
+                    AddNavigateButton(navigation);
                     Remember(new ChatMessage { contact_person = "assistant", content = reply });
                     Done();
                 },
@@ -161,6 +198,46 @@ namespace Game.Features.Chat
         {
             sending = false;
             sendButton.interactable = true;
+        }
+
+        /// <summary>A purple "Chỉ đường tới …" pill under the reply; tapping it opens AR guidance to the place.</summary>
+        private void AddNavigateButton(ChatNavigation navigation)
+        {
+            if (!ChatNavigation.HasPlace(navigation))
+            {
+                return;
+            }
+
+            UiChatBubble pill = Instantiate(botBubble, messageContent);
+            pill.gameObject.SetActive(true);
+            pill.name = "NavigateButton" + (navigateButtons.Count + 1);
+            string place = string.IsNullOrWhiteSpace(navigation.label) ? navigation.building : navigation.label;
+            pill.SetText(string.Format(NavigateLabelFormat, place.Trim()));
+
+            Image background = pill.GetComponentInChildren<Image>(true);
+            Button button = background.gameObject.AddComponent<Button>();
+            background.color = UiTheme.Primary;
+            background.raycastTarget = true;
+            button.targetGraphic = background;
+            ChatNavigation offered = navigation;
+            button.onClick.AddListener(() => NavigateTo(offered));
+            navigateButtons.Add(pill.gameObject);
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(messageContent);
+            scroll.verticalNormalizedPosition = 0f;
+        }
+
+        private void NavigateTo(ChatNavigation navigation)
+        {
+            string choice = FindDestinationChoice(ArNavigationBridge.DestinationChoices, navigation);
+            if (choice == null)
+            {
+                AddBubble(NavigationUnavailable, false);
+                return;
+            }
+
+            ArNavigationBridge.RequestNavigation(choice);
+            UiBottomNav.Navigate(Navigation, UiBottomNav.ArTab);
         }
 
         private void ShowTyping()
@@ -221,6 +298,12 @@ namespace Game.Features.Chat
         private void ClearBubbles()
         {
             HideTyping();
+            foreach (GameObject button in navigateButtons)
+            {
+                UiGameObjects.Discard(button);
+            }
+
+            navigateButtons.Clear();
             foreach (UiChatBubble bubble in bubbles)
             {
                 if (bubble != null)

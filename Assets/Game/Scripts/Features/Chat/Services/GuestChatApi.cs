@@ -7,7 +7,8 @@ namespace Game.Features.Chat
     /// <summary>The assistant for guests: POST /guest/chat answers one question; nothing is stored, so there is no history.</summary>
     public interface IGuestChatApi
     {
-        void Ask(string message, Action<string> onReply, Action<long, string> onError);
+        /// <summary>Asks one question; the reply comes with the place to guide to when it asked for directions (else null).</summary>
+        void Ask(string message, Action<string, ChatNavigation> onReply, Action<long, string> onError);
     }
 
     public sealed class RestGuestChatApi : IGuestChatApi
@@ -26,9 +27,10 @@ namespace Game.Features.Chat
         private sealed class Reply
         {
             public string reply;
+            public ChatNavigation navigation;
         }
 
-        public void Ask(string message, Action<string> onReply, Action<long, string> onError)
+        public void Ask(string message, Action<string, ChatNavigation> onReply, Action<long, string> onError)
         {
             string json = new JsonBody().Add("message", message?.Trim(), MaxMessageLength).ToString();
             BackendRequest.Send(
@@ -38,7 +40,7 @@ namespace Game.Features.Chat
                     string reply = ParseReply(body);
                     if (reply != null)
                     {
-                        onReply?.Invoke(reply);
+                        onReply?.Invoke(reply, ParseNavigation(body));
                     }
                     else
                     {
@@ -51,6 +53,20 @@ namespace Game.Features.Chat
         /// <summary>data.reply of { success, data: { reply } }; null when the response is not a successful answer.</summary>
         public static string ParseReply(string json)
         {
+            Envelope envelope = Parse(json);
+            return envelope != null && envelope.success && envelope.data != null ? envelope.data.reply ?? string.Empty : null;
+        }
+
+        /// <summary>data.navigation of a successful answer; null when it offers no place to guide to.</summary>
+        public static ChatNavigation ParseNavigation(string json)
+        {
+            Envelope envelope = Parse(json);
+            ChatNavigation navigation = envelope != null && envelope.success ? envelope.data?.navigation : null;
+            return ChatNavigation.HasPlace(navigation) ? navigation : null;
+        }
+
+        private static Envelope Parse(string json)
+        {
             if (string.IsNullOrWhiteSpace(json))
             {
                 return null;
@@ -58,8 +74,7 @@ namespace Game.Features.Chat
 
             try
             {
-                Envelope envelope = JsonUtility.FromJson<Envelope>(json);
-                return envelope != null && envelope.success && envelope.data != null ? envelope.data.reply ?? string.Empty : null;
+                return JsonUtility.FromJson<Envelope>(json);
             }
             catch (ArgumentException)
             {

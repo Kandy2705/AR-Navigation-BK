@@ -19,6 +19,7 @@ using Proyecto26;
 using TMPro;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 namespace TestAR.Tests.Editor.EditMode
 {
@@ -536,6 +537,105 @@ namespace TestAR.Tests.Editor.EditMode
             Assert.IsNull(RestGuestChatApi.ParseReply(""));
         }
 
+        [Test]
+        public void GuestChat_WhenParsingTheAnswer_ReadsTheNavigation()
+        {
+            const string directions = "{\"success\":true,\"data\":{\"reply\":\"Mình sẽ dẫn bạn tới tòa B9.\","
+                                      + "\"navigation\":{\"buildingId\":\"b9\",\"building\":\"B9\",\"room\":null,\"label\":\"tòa B9\"}}}";
+
+            ChatNavigation navigation = RestGuestChatApi.ParseNavigation(directions);
+            Assert.AreEqual("B9", navigation.building);
+            Assert.AreEqual("b9", navigation.buildingId);
+            Assert.AreEqual("tòa B9", navigation.label);
+            Assert.AreEqual("Mình sẽ dẫn bạn tới tòa B9.", RestGuestChatApi.ParseReply(directions));
+            Assert.IsNull(RestGuestChatApi.ParseNavigation("{\"success\":true,\"data\":{\"reply\":\"B9 ở cơ sở 1.\",\"navigation\":null}}"));
+            Assert.IsNull(RestGuestChatApi.ParseNavigation("{\"success\":true,\"data\":{\"reply\":\"B9 ở cơ sở 1.\"}}"));
+            Assert.IsNull(RestGuestChatApi.ParseNavigation(""));
+        }
+
+        [Test]
+        public void Chat_FindDestinationChoice_PrefersTheRoomIndoorsThenTheBuilding()
+        {
+            var choices = new[] { "[Ngoài] Tòa B9", "[Trong] B9 · B9-104", "[Ngoài] Thư viện", "[Ngoài] Tòa C6" };
+
+            Assert.AreEqual("[Trong] B9 · B9-104",
+                ChatUI.FindDestinationChoice(choices, new ChatNavigation { building = "B9", room = "B9-104" }));
+            Assert.AreEqual("[Ngoài] Tòa B9",
+                ChatUI.FindDestinationChoice(choices, new ChatNavigation { building = "B9", room = "B9-301" }), "a room not offered indoors");
+            Assert.AreEqual("[Ngoài] Tòa C6",
+                ChatUI.FindDestinationChoice(choices, new ChatNavigation { building = "C6", room = "C6-PM5" }));
+            Assert.AreEqual("[Ngoài] Thư viện", ChatUI.FindDestinationChoice(choices, new ChatNavigation { building = "Thư viện" }));
+            Assert.IsNull(ChatUI.FindDestinationChoice(choices, new ChatNavigation { building = "Hồ bơi" }));
+            Assert.IsNull(ChatUI.FindDestinationChoice(choices, new ChatNavigation()));
+            Assert.IsNull(ChatUI.FindDestinationChoice(Array.Empty<string>(), new ChatNavigation { building = "B9" }));
+        }
+
+        [Test]
+        public void Chat_WhenTheAssistantOffersDirections_ItsButtonOpensGuidanceThere()
+        {
+            var guestApi = new FakeGuestChatApi
+            {
+                Reply = "Mình sẽ dẫn bạn tới tòa B9.",
+                Navigation = new ChatNavigation { buildingId = "b9", building = "B9", label = "tòa B9" },
+            };
+            ChatServices.GuestApi = guestApi;
+            AppSession.EnterGuestMode();
+            ArNavigationBridge.PublishDestinationChoices(new[] { "[Ngoài] Thư viện", "[Ngoài] Tòa B9" });
+            using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
+            {
+                ChatState.Current = new ChatHistoryItem { header = ChatUI.GuestTitle };
+                var page = harness.Open<ChatUI>();
+                harness.Find<TMP_InputField>("Content/InputBox/Input").text = "Chỉ đường tới B9";
+                harness.Click("Content/SendButton");
+
+                Assert.AreEqual(2, page.Bubbles.Count);
+                Assert.AreEqual(1, page.NavigateButtons.Count);
+                GameObject pill = page.NavigateButtons[0];
+                Assert.AreEqual(page.Bubbles[1].transform.GetSiblingIndex() + 1, pill.transform.GetSiblingIndex(), "right under the reply");
+                Assert.AreEqual(string.Format(ChatUI.NavigateLabelFormat, "tòa B9"), pill.GetComponent<UiChatBubble>().Text);
+                Assert.AreEqual(UiTheme.Primary, pill.GetComponentInChildren<Image>().color);
+
+                pill.GetComponentInChildren<Button>().onClick.Invoke();
+
+                Assert.AreEqual("[Ngoài] Tòa B9", ArNavigationBridge.TakePendingNavigation());
+            }
+        }
+
+        [Test]
+        public void Chat_WhenTheOfferedPlaceIsNotOnTheMap_SaysSoInsteadOfGuiding()
+        {
+            ChatServices.GuestApi = new FakeGuestChatApi { Navigation = new ChatNavigation { building = "Hồ bơi" } };
+            AppSession.EnterGuestMode();
+            using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
+            {
+                ChatState.Current = new ChatHistoryItem { header = ChatUI.GuestTitle };
+                var page = harness.Open<ChatUI>();
+                harness.Find<TMP_InputField>("Content/InputBox/Input").text = "Chỉ đường tới hồ bơi";
+                harness.Click("Content/SendButton");
+
+                page.NavigateButtons[0].GetComponentInChildren<Button>().onClick.Invoke();
+
+                Assert.IsNull(ArNavigationBridge.PendingNavigation);
+                Assert.AreEqual(ChatUI.NavigationUnavailable, page.Bubbles[page.Bubbles.Count - 1].Text);
+            }
+        }
+
+        [Test]
+        public void Chat_AReplyWithoutAPlace_HasNoButton()
+        {
+            ChatServices.GuestApi = new FakeGuestChatApi();
+            AppSession.EnterGuestMode();
+            using (var harness = new PageHarness(UiCanvasHomeBuilder.ChatName, KeyPrefix))
+            {
+                ChatState.Current = new ChatHistoryItem { header = ChatUI.GuestTitle };
+                var page = harness.Open<ChatUI>();
+                harness.Find<TMP_InputField>("Content/InputBox/Input").text = "Thư viện ở đâu?";
+                harness.Click("Content/SendButton");
+
+                Assert.IsEmpty(page.NavigateButtons);
+            }
+        }
+
         // ------------------------------------------------------------------ screens (existing prefabs)
 
         [Test]
@@ -592,7 +692,7 @@ namespace TestAR.Tests.Editor.EditMode
                 Assert.AreEqual(1, page.Bubbles.Count, "the thinking bubble is not a message");
                 Assert.AreEqual(page.Bubbles[0].transform.GetSiblingIndex() + 1, page.TypingBubble.transform.GetSiblingIndex());
 
-                guestApi.PendingReply(guestApi.Reply);
+                guestApi.PendingReply(guestApi.Reply, null);
 
                 Assert.IsNull(page.TypingBubble);
                 Assert.AreEqual(2, page.Bubbles.Count);
@@ -730,10 +830,11 @@ namespace TestAR.Tests.Editor.EditMode
             public string Reply = "Thư viện ở cạnh tòa B9.";
             /// <summary>When set, the answer waits until the test calls <see cref="PendingReply"/> or <see cref="PendingError"/>.</summary>
             public bool Hold;
-            public Action<string> PendingReply;
+            public ChatNavigation Navigation;
+            public Action<string, ChatNavigation> PendingReply;
             public Action<long, string> PendingError;
 
-            public void Ask(string message, Action<string> onReply, Action<long, string> onError)
+            public void Ask(string message, Action<string, ChatNavigation> onReply, Action<long, string> onError)
             {
                 Asked.Add(message);
                 if (Hold)
@@ -743,7 +844,7 @@ namespace TestAR.Tests.Editor.EditMode
                     return;
                 }
 
-                onReply(Reply);
+                onReply(Reply, Navigation);
             }
         }
     }
